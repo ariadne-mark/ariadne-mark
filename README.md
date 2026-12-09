@@ -8,6 +8,8 @@ Add an invisible watermark and signed [C2PA](https://c2pa.org/) Content Credenti
 
 **Supported media:** JPEG, PNG and SDR H.264 MP4. **Tested runtime:** Linux x86-64, Python 3.12, CPU. Local evaluation requires no account, API key or hosted service. Original code is [Apache-2.0](LICENSE).
 
+Built with the Ariadne Mark SDK, our Exporter is listed by C2PA as a conforming Generator Product at Max Assurance Level 1. [View the Exporter’s C2PA listing](https://github.com/c2pa-org/conformance-public/blob/4a2afb9ddd2203618e998b12234a80ec8e0e4c90/conforming-products/conforming-products-list.json#L21768-L21824). The listing applies to the assessed Exporter deployment. Teams that self-host the SDK can apply for conformance for their own products.
+
 ## What you get
 
 - **Export:** embed a recoverable watermark ID and signed provenance for the final file. Add visible disclosure when your workflow needs it. The SDK reads the result back before writing it to the requested output path and writes a JSON receipt with the file hash and check results.
