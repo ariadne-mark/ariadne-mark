@@ -2,7 +2,7 @@
 
 ## Current support status
 
-Ariadne Mark is an experimental developer preview for local image/video processing. There are no supported production releases yet. Do not treat the repository as a production compliance or security service.
+Ariadne Mark is available as a [public beta](https://github.com/ariadne-mark/ariadne-mark/releases) for self-hosted image and video processing. The project does not currently designate supported production releases. Operators are responsible for securing their deployment and following applicable requirements.
 
 ## Report a vulnerability
 
