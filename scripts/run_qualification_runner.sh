@@ -6,7 +6,7 @@ set -euo pipefail
 test "$(id -u)" = 0
 test -n "${SUDO_USER:-}" && test "$SUDO_USER" != root
 test -x ./run.sh
-registration=$(python3 -c 'import json; print(json.load(open(".runner"))["agentName"])')
+registration=$(python3 -c 'import json; print(json.load(open(".runner", encoding="utf-8-sig"))["agentName"])')
 test "$registration" = ariadne-qualification
 exec unshare --uts -- bash -c '
   hostname ariadne-qualification
