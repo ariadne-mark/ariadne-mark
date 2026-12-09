@@ -4,15 +4,14 @@ Measured on 2026-11-15, installed SDK 0.7.3a4. See the
 [versioned results](../../../docs/benchmarks/0.7.3a4-performance-2026-11-15.md)
 for corpus, scope, cold/warm repeats and complete resource definitions.
 
-The reference files are byte-identical copies from the sealed experiment;
-`REFERENCE_SHA256.json` identifies each one. They include fixture preparation,
-the frozen primary observer/worker/campaign, mixed/idle controls and data analysis.
-No keys, registry, models, media or SSH credentials are included.
+The reference files include fixture preparation, the observer, worker, campaign,
+mixed and idle controls, and data analysis. `REFERENCE_SHA256.json` identifies
+the current portable copies. The original sealed harness remains with its
+measurement provenance.
 
-These are experimental drivers, **not a ready-to-run SDK integration example**.
-The captured defaults name the owned test workspace and its provisioned Docker
-image/legacy cache. To reproduce elsewhere, inspect and adapt those paths to a
-new owned workspace; retain the image/runtime/legacy-model identities, UID,
+These are experimental drivers. To reproduce the campaign, set
+`ARIADNE_BENCHMARK_ROOT` and `ARIADNE_CI_LEGACY_MODEL` for your test workspace,
+retain the image/runtime/legacy-model identities, UID,
 2 vCPU/4 GiB limits and shared qualification lock. Provision dependencies/models
 before timing. Generate new development credentials and regenerate the inputs
 from the captured commands; output IDs/timestamps will differ.

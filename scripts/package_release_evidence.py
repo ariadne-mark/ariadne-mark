@@ -1,10 +1,12 @@
 """Inspect own distributions and record the exact CI source and artifact bytes."""
 import hashlib,json,os,re,subprocess,tarfile,zipfile,tomllib
 from pathlib import Path,PurePosixPath
+from public_evidence import validate
 out=Path('release-dist');artifacts=sorted([*out.glob('*.whl'),*out.glob('*.tar.gz')])
 if len(artifacts)!=2:raise SystemExit('Expected one Ariadne wheel and one source archive')
 records=[]
 for archive in artifacts:
+ validate(archive)
  if archive.suffix=='.whl':
   with zipfile.ZipFile(archive) as z:names=z.namelist()
  else:

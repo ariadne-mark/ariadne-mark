@@ -51,6 +51,15 @@ cp -R "$private_work/client-journey/logs" "$out/client-journey/logs"
 python3 scripts/check_requirements.py > "$out/logs/requirements.log"
 python3 scripts/check_runtime_locks.py > "$out/logs/runtime-locks.log"
 docker run --rm --network none --entrypoint python "$image" -m pip check > "$out/logs/pip-check.log"
+# Prove the next source distribution's public contents without touching the released package.
+git archive HEAD | docker run --rm -i --network none --cpus 2 --memory 512m --read-only \
+  --tmpfs /tmp:rw,nosuid,size=128m -e HOME=/tmp --entrypoint sh "$image" -eu -c '
+  mkdir -p /tmp/source /tmp/package
+  tar -xf - -C /tmp/source
+  cd /tmp/source
+  python -c "from setuptools.build_meta import build_sdist; build_sdist(\"/tmp/package\")"
+  python scripts/public_evidence.py --check /tmp/package/*.tar.gz
+' > "$out/logs/future-source-distribution.log" 2>&1
 python3 - <<'PY'
 import json,re,subprocess
 from pathlib import Path

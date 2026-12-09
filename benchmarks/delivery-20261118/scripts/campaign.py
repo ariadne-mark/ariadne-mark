@@ -5,7 +5,7 @@ import observe as o
 R=o.R;D=o.D;O=o.O
 for name in ['inputs','artifacts','registry','public','private']:
  (D/name).mkdir(parents=True,exist_ok=True);os.chown(D/name,1000,1000)
-lock=open('/home/ubuntu/.ariadne-qualification.lock','a');fcntl.flock(lock,fcntl.LOCK_EX)
+lock=open(os.environ.get('ARIADNE_CI_LOCK_FILE', str(Path.home()/'.ariadne-qualification.lock')), 'a');fcntl.flock(lock,fcntl.LOCK_EX)
 PROFILES=['economy_5s','economy_2s','resilient'];NAMES=['face','crowd','mixkit-1164','mixkit-5016']
 PROTOCOL={'date':'2026-11-18','sdk':'0.7.3a4','runtime_source':'49578688710a8bae2373aaf9d47ff9521f566d4c','image':o.IMAGE,'threads':2,'container_memory_gib':4,'scenes':NAMES,'repeats':1,'profiles':PROFILES,'video_transforms':['unchanged','metadata_removed','h264_crf28','resize_480_crf23','trim_0.2_for_3s','center_crop_9_16'],'image_transforms':['unchanged','metadata_removed','jpeg_q90','jpeg_q75','resize_768_jpeg85','center_crop_80pct'],'scope':'Four retained stock scenes; one new watermark ID per scene/profile; not actual AI generation, named-social-platform testing, population estimates or legal pass criteria. Masters are not redistributed.','minimum_free_disk_gib':5}
 o.save(R/'PROTOCOL.json',PROTOCOL)
@@ -58,7 +58,7 @@ try:
  assert shutil.disk_usage(R).free>5*2**30
  sources=[]
  for scene in NAMES:
-  original=Path('/home/ubuntu/ariadne-review-071a1-20261109/inputs/clean')/('stock_'+scene+'.mp4');assert original.is_file()
+  original=Path(os.environ.get('ARIADNE_BENCHMARK_STOCK_INPUTS', 'inputs/clean')).resolve()/('stock_'+scene+'.mp4');assert original.is_file()
   vp=D/'inputs'/(scene+'.mp4');shutil.copy2(original,vp)
   ip=D/'inputs'/(scene+'.png')
   command(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-ss','1','-i',str(vp),'-frames:v','1','-vf','scale=1024:-2','-threads','2','-map_metadata','-1',str(ip)],'extract-'+scene)

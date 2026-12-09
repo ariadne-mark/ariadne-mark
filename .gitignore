@@ -22,6 +22,7 @@ dist/
 
 # Local/server qualification output, never source inputs.
 release-dist/
+release-public/
 .ci-work/
 deployments/
 .kit-work/

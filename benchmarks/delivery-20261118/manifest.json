@@ -10,13 +10,13 @@
     },
     {
       "file": "CORPUS.json",
-      "sha256": "f570540ab89be11cedef5a53b0715c89e75f673569bc31bce94895f6b708a8a9",
-      "bytes": 13439
+      "sha256": "37e4c960b172502819e37e9010833494a600c08704f0a4f4014bb13ddd8105b1",
+      "bytes": 13227
     },
     {
       "file": "EXPORTS.json",
-      "sha256": "cc2430b9dec92488bc2755ae1b1e7b01627db644b7857bd4f1709b761422418e",
-      "bytes": 4827
+      "sha256": "10dec54ffba5cae387142254b3b3b8bb1b04f0b9ecb233e8582cab49a1dd7092",
+      "bytes": 4379
     },
     {
       "file": "PROTOCOL.json",
@@ -45,23 +45,18 @@
     },
     {
       "file": "raw-reports-and-scripts.tar.gz",
-      "sha256": "bde1edaf4cb5799709f01e91bc400e3aff8d4a6639fdf75024858e8222e1ed7e",
-      "bytes": 1204151
-    },
-    {
-      "file": "scripts/__pycache__/observe.cpython-312.pyc",
-      "sha256": "1984bf604e04363c2a2480ed58dcec2a9ec150a041bb803345e78894d5af8d73",
-      "bytes": 29099
+      "sha256": "672d39d21bf05229a06bc677a4a280cbb167501a0b0c0c7a2a53042ef15d3cda",
+      "bytes": 1238839
     },
     {
       "file": "scripts/campaign.py",
-      "sha256": "0f4690033de6e4376fcb88789140b60af482c5acf6c2dc1cd3b951a2c544eac3",
-      "bytes": 8877
+      "sha256": "c4e88435714c2fa708f80928cad0c92c4fb1021821192545f49cc16b14d5099b",
+      "bytes": 8939
     },
     {
       "file": "scripts/observe.py",
-      "sha256": "1457b5514f824ee0a6cffd7d7e1c4a85ac3746ce753f9f7ee7d78ad84635e26b",
-      "bytes": 13038
+      "sha256": "44a135ba5b2cc9460454efe4636c8829931f9f420eb0b23901d942c466bb7650",
+      "bytes": 13089
     },
     {
       "file": "scripts/worker.py",
@@ -69,5 +64,5 @@
       "bytes": 4365
     }
   ],
-  "scope": "Data and exact executed harness, no media masters or signing keys"
+  "scope": "Original measurement data with portable paths and reference scripts; no host inventory, media masters or signing keys"
 }

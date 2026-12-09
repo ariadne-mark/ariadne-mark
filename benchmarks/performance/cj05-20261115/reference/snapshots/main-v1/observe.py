@@ -4,7 +4,7 @@ No host config/cache/security settings are changed. No SDK is imported on host.
 """
 import collections,fcntl,hashlib,json,os,selectors,shutil,subprocess,sys,time,traceback,uuid
 from pathlib import Path
-R=Path('/home/ubuntu/ariadne-cj05-20261115');S=R/'scripts';D=R/'data';O=R/'results'
+R=Path(os.environ.get('ARIADNE_BENCHMARK_ROOT', '.')).resolve();S=R/'scripts';D=R/'data';O=R/'results'
 IMAGE='sha256:1a4dd358bcf698df654daaac631a26d3bc874104de5108bc94ce941c33a49980'
 O.mkdir(exist_ok=True);HZ=os.sysconf('SC_CLK_TCK');counter=0
 
@@ -56,7 +56,7 @@ class Session:
         mounts=['-v',str(S)+':/scripts:ro','-v',str(D/'inputs')+':/inputs:ro','-v',str(D/'public')+':/public:ro',
             '-v',str(D/'artifacts')+':/artifacts'+('' if exporter else ':ro'),'-v',str(D/'registry')+':/registry'+('' if exporter else ':ro')]
         if exporter:mounts+=['-v',str(D/'private')+':/private:ro']
-        legacy=Path('/home/ubuntu/ariadne-verifier-r2-20261112/legacy-cache/y_256b_img.jit')
+        legacy=Path(os.environ.get('ARIADNE_CI_LEGACY_MODEL', 'y_256b_img.jit')).resolve()
         mounts+=['-v',str(legacy)+':/legacy/y_256b_img.jit:ro','-e','ARIADNE_VIDEOSEAL_MODEL=/legacy/y_256b_img.jit']
         args=['docker','run','--name',self.name,'--network','none','--cpus','2','--memory','4g','--pids-limit','256','--user','1000:1000','--read-only','--tmpfs','/tmp:rw,noexec,nosuid,size=768m','-e','HOME=/tmp','-e','OMP_NUM_THREADS=2','-e','MKL_NUM_THREADS=2','-e','OPENBLAS_NUM_THREADS=2',*mounts,'-i','--entrypoint','python',IMAGE,'/scripts/worker.py']
         self.proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.err,text=True,bufsize=1)
@@ -145,7 +145,7 @@ def calibration():
     finally:s.close()
 
 if __name__=='__main__':
-    lock=open('/home/ubuntu/.ariadne-qualification.lock','a');fcntl.flock(lock,fcntl.LOCK_EX)
+    lock=open(os.environ.get('ARIADNE_CI_LOCK_FILE', str(Path.home()/'.ariadne-qualification.lock')), 'a');fcntl.flock(lock,fcntl.LOCK_EX)
     mode=sys.argv[1] if len(sys.argv)>1 else 'calibrate'
     try:
         if mode=='calibrate':calibration()

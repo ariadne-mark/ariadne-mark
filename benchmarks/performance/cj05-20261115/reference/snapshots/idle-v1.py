@@ -1,10 +1,11 @@
 """Supplement: resident idle CPU/RAM after image and video models load."""
+import os
 from pathlib import Path
 import fcntl,json,sys
-R=Path('/home/ubuntu/ariadne-cj05-20261115');sys.path.insert(0,str(R/'snapshots/main-v1'))
+R=Path(os.environ.get('ARIADNE_BENCHMARK_ROOT', '.')).resolve();sys.path.insert(0,str(R/'snapshots/main-v1'))
 import observe as o
 o.S=R/'snapshots/main-v1';o.O=R/'results/idle-v1';o.O.mkdir(exist_ok=False)
-lock=open('/home/ubuntu/.ariadne-qualification.lock','a');fcntl.flock(lock,fcntl.LOCK_EX)
+lock=open(os.environ.get('ARIADNE_CI_LOCK_FILE', str(Path.home()/'.ariadne-qualification.lock')), 'a');fcntl.flock(lock,fcntl.LOCK_EX)
 items={x['id']:x for x in json.loads((o.D/'public/corpus.json').read_text())['items']}
 s=None
 try:

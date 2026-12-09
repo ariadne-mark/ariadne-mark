@@ -54,6 +54,14 @@ jobs:
     runs-on: ariadne-manual-qualified
     timeout-minutes: 90
     steps:
+      - name: Verify dedicated runner identity and mask paths
+        run: |
+          for path in "$HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE"; do
+            test -n "$path"
+            printf '::add-mask::%s\n' "$path"
+          done
+          test "$RUNNER_NAME" = ariadne-qualification
+          test "$(hostname)" = ariadne-qualification
       - name: Check out reviewed revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -64,19 +72,32 @@ jobs:
         run: |
           test "$GITHUB_SHA" = "$EXPECTED_SHA"
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Check source snapshot for publication
+        run: |
+          set -euo pipefail
+          snapshot="$RUNNER_TEMP/public-source.tar"
+          git archive --format=tar --output="$snapshot" HEAD
+          python3 scripts/public_evidence.py --check "$snapshot"
       - name: Qualify source build on EC2
         if: inputs.qualification_mode == 'source-build'
         env:
           ARIADNE_CI_NO_CACHE: ${{ inputs.no_cache && '1' || '0' }}
-        run: bash scripts/ci_server.sh
+        run: |
+          mkdir -p .ci-work
+          bash scripts/ci_server.sh > .ci-work/qualification-console.log 2>&1
       - name: Qualify unchanged published package on EC2
         if: inputs.qualification_mode == 'published-package'
-        run: bash scripts/ci_published_package.sh
+        run: |
+          mkdir -p .ci-work
+          bash scripts/ci_published_package.sh > .ci-work/qualification-console.log 2>&1
+      - name: Stage public evidence
+        env:
+          QUALIFICATION_MODE: ${{ inputs.qualification_mode }}
+        run: python3 scripts/public_evidence.py --stage "$QUALIFICATION_MODE"
       - name: Retain evidence from this revision
-        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: alpha-candidate-${{ github.sha }}
-          path: release-dist/
+          path: release-public/
           if-no-files-found: error
           retention-days: 30
