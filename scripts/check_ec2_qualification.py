@@ -32,7 +32,13 @@ for run in get(path)["workflow_runs"]:
         if job["name"] != "EC2 release qualification" or job["conclusion"] != "success":
             continue
         passed = {step["name"] for step in job["steps"] if step["conclusion"] == "success"}
-        required = {"Require the exact reviewed SHA", "Retain evidence from this revision"}
+        required = {
+            "Verify dedicated runner identity and mask paths",
+            "Require the exact reviewed SHA",
+            "Check source snapshot for publication",
+            "Stage public evidence",
+            "Retain evidence from this revision",
+        }
         execution = {"Qualify source build on EC2", "Qualify unchanged published package on EC2"}
         if required <= passed and execution & passed:
             qualified = True

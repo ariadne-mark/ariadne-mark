@@ -5,7 +5,7 @@ import observe as o
 o.S=Path(__file__).resolve().parent
 mode=sys.argv[1] if len(sys.argv)>1 else 'pilot'
 o.O=o.R/'results'/mode;o.O.mkdir(exist_ok=False)
-lock=open('/home/ubuntu/.ariadne-qualification.lock','a');o.fcntl.flock(lock,o.fcntl.LOCK_EX)
+lock=open(os.environ.get('ARIADNE_CI_LOCK_FILE', str(Path.home()/'.ariadne-qualification.lock')), 'a');o.fcntl.flock(lock,o.fcntl.LOCK_EX)
 corpus=json.loads((o.D/'public/corpus.json').read_text())['items']
 profiles=['economy_5s','economy_2s','resilient']
 if mode=='pilot':selected=[x for x in corpus if x['id']=='v720_10_30'];pairs=[(selected[0],'economy_5s')]

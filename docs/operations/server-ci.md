@@ -5,8 +5,13 @@ automatically run code on that host. Automatic GitHub notices explicitly say
 runtime qualification is pending; a green notice is not release qualification.
 
 For a reviewed revision, the maintainer provisions a temporary repository runner
-with the sole custom label `ariadne-manual-qualified`, no default labels and
-ephemeral one-job registration. The runner is not installed as a service.
+with the name `ariadne-qualification`, the sole custom label
+`ariadne-manual-qualified`, no default labels and ephemeral one-job registration.
+From the registered runner directory, the runner owner starts the listener with
+`sudo --preserve-env=ARIADNE_CI_LEGACY_MODEL,ARIADNE_CI_LOCK_FILE bash /path/to/scripts/run_qualification_runner.sh`.
+The listener runs under that owner with a generic hostname scoped to its UTS
+namespace. GitHub adds the hostname to the job log before any workflow step runs.
+The runner is not installed as a service.
 Dispatch the existing workflow for the reviewed branch and full expected SHA:
 
 ```sh
@@ -37,11 +42,13 @@ Only the edge joins a standard bridge for publishing ports. SDK processing
 and verifier containers remain on the internal network.
 
 `scripts/ci_server.sh` records all stages, checks requirement/lock consistency,
-package/source/installed parity, distribution hygiene and inventories. Artifacts
-in `release-dist/` are uploaded by the workflow even on failure. The manifest
-binds the commit, CI run, wheel/sdist bytes and README/metadata hashes. Private
-development identities and media remain in the ignored `.ci-work` directory,
-outside the published evidence.
+package/source/installed parity, distribution hygiene and inventories. Raw
+diagnostics remain on the temporary runner. The workflow validates the source
+snapshot and uploads only allowlisted packages, summaries and reports from
+`release-public/` after a successful run. The manifest binds the commit, CI run,
+wheel/sdist bytes and README/metadata hashes. Keep private evidence outside that
+directory. The unchanged-package qualification also builds a fresh source
+archive for inspection alongside the published package parity test.
 
 Release requires the successful **EC2 release qualification** job for the exact
 revision plus clean artifact manifests. Branch-protection contexts must match

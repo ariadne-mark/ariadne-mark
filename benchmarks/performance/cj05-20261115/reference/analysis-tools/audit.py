@@ -1,4 +1,5 @@
 """Final integrity/method audit; run only after primary and mixed jobs finish."""
+import os
 from pathlib import Path
 import hashlib,json,math,subprocess,sys
 r=Path(sys.argv[1]);out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
@@ -16,7 +17,7 @@ for row in rows:
 corpus=json.loads((r/'data/public/corpus.json').read_text())['items'];assert len(corpus)==10
 for item in corpus:
  p=r/'data/inputs'/item['file'];assert hashlib.sha256(p.read_bytes()).hexdigest()==item['sha256']
-legacy=Path('/home/ubuntu/ariadne-verifier-r2-20261112/legacy-cache/y_256b_img.jit')
+legacy=Path(os.environ.get('ARIADNE_CI_LEGACY_MODEL', 'y_256b_img.jit')).resolve()
 assert hashlib.sha256(legacy.read_bytes()).hexdigest()=='5c7a4581c36fc6090aafdcfb3999123bae5172a4847f22e2da4e7fd1a39d1e1b'
 with (out/'frozen-harness-check.log').open('w') as log:
  for name in ['MAIN_HARNESS_SHA256.txt','MIXED_HARNESS_SHA256.txt','IDLE_HARNESS_SHA256.txt']:

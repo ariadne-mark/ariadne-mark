@@ -1,10 +1,11 @@
 """Supplementary mixed-image/video resident SDK check; same frozen observer/worker."""
+import os
 from pathlib import Path
 import fcntl,json,sys,traceback
-R=Path('/home/ubuntu/ariadne-cj05-20261115');sys.path.insert(0,str(R/'snapshots/main-v1'))
+R=Path(os.environ.get('ARIADNE_BENCHMARK_ROOT', '.')).resolve();sys.path.insert(0,str(R/'snapshots/main-v1'))
 import observe as o
 o.S=R/'snapshots/main-v1';o.O=R/'results/mixed-v1';o.O.mkdir(exist_ok=False)
-lock=open('/home/ubuntu/.ariadne-qualification.lock','a');fcntl.flock(lock,fcntl.LOCK_EX)
+lock=open(os.environ.get('ARIADNE_CI_LOCK_FILE', str(Path.home()/'.ariadne-qualification.lock')), 'a');fcntl.flock(lock,fcntl.LOCK_EX)
 corpus={x['id']:x for x in json.loads((o.D/'public/corpus.json').read_text())['items']}
 plan=[('first_image','i1024_png','image'),('first_video_engine','v720_10_30','economy_5s'),
  ('warm_image','i1024_png','image'),('warm_video','v720_10_30','economy_5s'),
