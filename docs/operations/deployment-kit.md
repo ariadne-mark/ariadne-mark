@@ -7,6 +7,8 @@ final rendition preparation, marking/signing, and publication of the returned
 file. Synthetic audio and marking-only relay of upstream C2PA inputs remain
 outside this workflow.
 
+**C2PA scope.** C2PA lists [Ariadne Mark Exporter](https://spec.c2pa.org/conformance-explorer/?recordId=01a21232-8d40-724e-8971-864afc53fc42) as a conforming Generator Product (Max Assurance Level 1) and [Ariadne Mark Verifier](https://spec.c2pa.org/conformance-explorer/?recordId=01a21221-25a1-708e-a58e-843b88b5a4d0) as a conforming Validator Product. Both records cover Griffonix Inc.’s assessed products. Operators need their own signing identity and product assessment.
+
 ## Build and initialize
 
 Use the source archive and wheel from the same release manifest. The source

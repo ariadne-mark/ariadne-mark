@@ -6,6 +6,8 @@ HTTP parent uses a separate Ed25519 report key, never passed to the media child;
 the TLS edge has its own key. Use the [complete kit](deployment-kit.md) for the
 reference deployment or [quickstart](verifier-quickstart.md) for standalone setup.
 
+**C2PA scope.** C2PA lists [Ariadne Mark Exporter](https://spec.c2pa.org/conformance-explorer/?recordId=01a21232-8d40-724e-8971-864afc53fc42) as a conforming Generator Product (Max Assurance Level 1) and [Ariadne Mark Verifier](https://spec.c2pa.org/conformance-explorer/?recordId=01a21221-25a1-708e-a58e-843b88b5a4d0) as a conforming Validator Product. Both records cover Griffonix Inc.’s assessed products. A self-hosted verifier has its own configuration and does not inherit the listing. Check the signature, file binding and signer trust for each file.
+
 ## Standalone production configuration
 
 After supplying actual files and a real public origin, the command shape is:
