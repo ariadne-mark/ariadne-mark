@@ -8,7 +8,7 @@ Add an invisible watermark and signed [C2PA](https://c2pa.org/) Content Credenti
 
 **Supported media:** JPEG, PNG and SDR H.264 MP4. **Tested runtime:** Linux x86-64, Python 3.12, CPU. Local evaluation requires no account, API key or hosted service. Original code is [Apache-2.0](LICENSE).
 
-Built with the Ariadne Mark SDK, our Exporter is listed by C2PA as a conforming Generator Product at Max Assurance Level 1. [View the Exporter’s C2PA listing](https://github.com/c2pa-org/conformance-public/blob/4a2afb9ddd2203618e998b12234a80ec8e0e4c90/conforming-products/conforming-products-list.json#L21768-L21824). The listing applies to the assessed Exporter deployment. Teams that self-host the SDK can apply for conformance for their own products.
+**C2PA conformance.** C2PA lists [Ariadne Mark Exporter](https://spec.c2pa.org/conformance-explorer/?recordId=01a21232-8d40-724e-8971-864afc53fc42) as a conforming Generator Product (Max Assurance Level 1) and [Ariadne Mark Verifier](https://spec.c2pa.org/conformance-explorer/?recordId=01a21221-25a1-708e-a58e-843b88b5a4d0) as a conforming Validator Product. These listings cover the two products operated by Griffonix Inc. Deploying the SDK in your own product does not transfer either status.
 
 ## What you get
 

@@ -9,6 +9,17 @@ Start here if you run a generative image/video product and want to add marking,
 signed provenance and verification at export. Use the qualified Linux CPU kit,
 choose a mode for your delivery workflow and retain evidence of your implementation.
 
+## C2PA conformance
+
+Griffonix Inc. operates two products on the C2PA Conforming Products List.
+
+| Product and live record | Role | Conformant since |
+| --- | --- | --- |
+| [Ariadne Mark Exporter](https://spec.c2pa.org/conformance-explorer/?recordId=01a21232-8d40-724e-8971-864afc53fc42) | Generator Product, Max Assurance Level 1 | 8 December 2026 |
+| [Ariadne Mark Verifier](https://spec.c2pa.org/conformance-explorer/?recordId=01a21221-25a1-708e-a58e-843b88b5a4d0) | Validator Product | 17 December 2026 |
+
+Both records cover JPEG, PNG and MP4 under C2PA 2.4, starting at version 0.7.3b2. The listings apply to the assessed products. They do not establish trust in a particular file or confer status on the SDK, a fork or another deployment.
+
 ## Install and integrate
 
 - [First export](start-here.md): installation, supported scope and expected results.
