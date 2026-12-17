@@ -214,10 +214,10 @@ def context(trust_anchors: Path | None = None, *, tsa_trust_anchors: Path | None
             tsa_trust_anchors = snapshot / tsa_trust_anchors.name
     if trust_anchors:
         anchors.append({"trust_anchors": Path(trust_anchors).read_text(),
-                        "trust_kind": "manifest", "trust_uri": "ariadne:operator:manifest"})
+                        "trust_kind": "manifest"})
     if tsa_trust_anchors:
         anchors.append({"trust_anchors": Path(tsa_trust_anchors).read_text(),
-                        "trust_kind": "tsa", "trust_uri": "ariadne:operator:tsa"})
+                        "trust_kind": "tsa"})
     if anchors:
         # Keep manifest and timestamp anchors in separate native trust kinds.
         settings["trust"] = {"anchors": anchors}
