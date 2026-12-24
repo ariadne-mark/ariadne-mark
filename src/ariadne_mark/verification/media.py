@@ -639,6 +639,9 @@ def _id_evidence(observations, aggregates, *, video):
                     basis = "unambiguous_aggregate_one_scheme"
         entry = {"token": token, "status": "confirmed" if basis else "observed",
                  "confirmation_basis": basis, "bases": bases}
+        regions = sorted({row["region"] for row in observations if row.get("token") == token and row.get("region")})
+        if regions:
+            entry["regions"] = regions  # read in part of the picture, not in the full frame
         if video:
             times = sorted(set().union(*[s["times"] for s in evidence["individual"].values()]))
             entry.update(first_time_s=times[0] if times else None, last_time_s=times[-1] if times else None,

@@ -70,7 +70,7 @@ MAX_PUBLIC_PASSES = 8
 def _public_id(entry):
     """Bounded per-ID evidence: scheme, basis and observed positions only."""
     result = {k: deepcopy(entry[k]) for k in ('token', 'status', 'confirmation_basis', 'first_time_s',
-                                              'last_time_s', 'matches_signed_claim', 'reclassified') if k in entry}
+                                              'last_time_s', 'matches_signed_claim', 'reclassified', 'regions') if k in entry}
     if isinstance(entry.get('bases'), list):
         result['bases'] = [{k: b[k] for k in ('algorithm', 'basis', 'unique_frames', 'observations',
                                                'aggregate_hits', 'conflicting_aggregate_ids') if k in b}
@@ -144,7 +144,7 @@ def public_report(report, sources=()):
         if searches:
             allowed = ['reason', 'frames_decoded', 'file_exhausted', 'hypotheses_complete',
                        'max_frames', 'max_seconds', 'cnn_passes', 'whole_video_coverage',
-                       'phase_bank', 'phase_resolution_s', 'aggregate_window_s', 'selection', 'time_range_s']
+                       'phase_bank', 'phase_resolution_s', 'aggregate_window_s', 'selection', 'time_range_s', 'extra_regions']
             result['watermark']['search'] = {k: searches[-1][k] for k in allowed if k in searches[-1]}
         if isinstance(watermark.get('ids'), list):
             result['watermark']['ids'] = [_public_id(e) for e in watermark['ids'][:MAX_PUBLIC_IDS] if isinstance(e, dict)]
