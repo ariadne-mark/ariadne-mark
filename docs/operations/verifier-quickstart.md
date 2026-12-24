@@ -54,7 +54,7 @@ The response is HTTP200 for a completed inspection request, not necessarily a re
 
 The CLI service runs verification in a persistent verification-only child with a 180-second whole-job deadline (configurable with `--verification-timeout`), including model startup. On timeout or crash it terminates the qualified POSIX process group, including Node, and starts a fresh worker for the next request. Cleanup has a separate bounded wait. HTTP 504 is `not_checked`; uploaded files are removed and the inference slot is released. The parent never passes a signing identity. Create each service after any application fork; inherited service instances are rejected. The low-level `make_server(custom_sdk)` testing/embedding interface uses the supplied object directly; wrap it in `IsolatedVerifier` for this process boundary.
 
-The default video detector uses one CNN pass, cached logits and explicit search budgets. It can stop early after two matching individual reads. No result establishes whole-video coverage, human origin or factual truth. Legacy scheme absence cannot be certified if its engine is missing.
+The default video detector reads the full frame once, with cached logits and explicit search budgets. A completed negative adds one pass over fixed [extra regions](verifier.md#extra-read-regions-for-video). It can stop early after two matching individual reads. No result establishes whole-video coverage, human origin or factual truth. Legacy scheme absence cannot be certified if its engine is missing.
 
 ## Public provenance fields
 

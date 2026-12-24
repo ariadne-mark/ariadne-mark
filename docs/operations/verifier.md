@@ -71,6 +71,24 @@ Verification waits up to 3 seconds for a locked registry, exports up to 30.
 The CLI exits 2 when a lookup failed. `/records/{id}` returns 503 in both the
 unavailable and the not-configured case. An export stops if its registry fails.
 
+## Extra read regions for video
+
+The verifier reads the full frame first. Only a completed `not_found` opens a
+second pass over fixed parts of the picture: the content without black bars,
+the central 16:9 band of a vertical file, and the central 9:16 column of
+anything wider. The regions depend on the frame alone. No claim, profile,
+registry record or expected ID chooses them.
+
+An ID from a region counts after two equal reads of that region on different
+frames. One read is not reported as an ID; it stays in
+`watermark.search.extra_regions.observed_ids`. Reads of different regions are
+never added together. Both passes share the 2,000-read and 120-second limits.
+If they run out during the second pass, `extra_regions.complete` is `false` and
+the result covers the full frame only.
+
+This helps when the whole marked picture was placed inside a larger frame. It
+does not recover a mark after the marked picture itself was cropped.
+
 Follow [production onboarding](production-onboarding.md) and retain the
 [operator record](../compliance/operator-evidence-template.md). Public TLS/DNS,
 accessibility, long-running load and real CA/TSA arrangements were not supplied
