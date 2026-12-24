@@ -168,8 +168,12 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     self.respond(400, {"error": "invalid_asset_id"})
                     return
                 registry = getattr(sdk, 'registry', None)
+                if registry is None:
+                    # Not a statement about the ID: nothing was looked up.
+                    self.respond(503, {"status": "not_checked", "error": "registry_not_configured"})
+                    return
                 try:
-                    stored = registry.get(token) if registry is not None else None
+                    stored = registry.get(token)
                     if stored is None:
                         self.respond(404, {"status": "unknown_id"})
                     else:
@@ -361,7 +365,11 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     from ariadne_mark.verification.media import MAX_IDS
                     matches = []
                     for token in tokens[:MAX_IDS]:
-                        bundle = registry.get_manifest(token=token, public_only=True) if registry else None
+                        try:
+                            bundle = registry.get_manifest(token=token, public_only=True) if registry else None
+                        except Exception:
+                            self.respond(503, {'error': 'manifest_store_unavailable'})
+                            return
                         if (bundle and bundle['algorithm'] in observed_algorithms(watermark, token, video=path.suffix.lower() == ".mp4")
                                 and (requested_algorithm is None or bundle['algorithm'] == requested_algorithm)):
                             matches.append({'manifestId': bundle['id']})

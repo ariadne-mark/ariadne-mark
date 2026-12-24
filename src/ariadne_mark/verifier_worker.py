@@ -46,7 +46,7 @@ def main():
         from ariadne_mark.watermark import LazyWatermarker
         from ariadne_mark.videoq import VideoWatermarker
         sdk = SDK(LazyWatermarker(threads=config['threads']),
-                  registry=Registry(Path(config['registry']), read_only=True) if config['registry'] else None,
+                  registry=Registry(Path(config['registry']), read_only=True, probe=False) if config['registry'] else None,
                   trust_anchors=Path(config['trust_anchors']) if config['trust_anchors'] else None,
                   tsa_trust_anchors=Path(config['tsa_trust_anchors']) if config['tsa_trust_anchors'] else None,
                   video_marker=VideoWatermarker(threads=config['threads']),

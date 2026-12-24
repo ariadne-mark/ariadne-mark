@@ -94,10 +94,10 @@
             "description": "Invalid ID"
           },
           "404": {
-            "description": "ID not present or no registry configured"
+            "description": "ID not present in the registry"
           },
           "503": {
-            "description": "Registry could not be read"
+            "description": "No registry configured (registry_not_configured) or it could not be read (registry_unavailable); not a statement about the ID"
           }
         }
       }

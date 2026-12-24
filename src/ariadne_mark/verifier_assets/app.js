@@ -53,6 +53,10 @@ function render(report) {
   addField('Operation', record.action); addField('Created / altered', record.created_at); addField('Public asset UUID', record.asset_id);
   if (r.manifest && r.manifest.soft_binding === 'matched') addField('Recovered C2PA', `Original manifest recovered · signature ${r.manifest.signature} · file binding ${r.manifest.asset_binding}`);
   if (r.status === 'found') addField('Registry binding', r.content_binding === 'exact_registered_file' ? 'Exact registered file' : 'ID entry found; this copy’s source is not authenticated');
+  const lookups = [r, ...(r.per_id || [])].map(x => x.status);
+  if (lookups.includes('registry_unavailable')) addField('Registry lookup', 'The registry could not be read. This says nothing about whether the ID is registered.');
+  else if (lookups.includes('unknown_id')) addField('Registry lookup', 'At least one ID is not in this verifier’s registry.');
+  else if (r.reason === 'registry_not_configured' && w.token) addField('Registry lookup', 'This verifier has no registry configured.');
   const redacted = report.public_output && report.public_output.redacted_fields || [];
   $('redaction').textContent = redacted.length ? 'Some system details are withheld by this verifier’s public-output policy. Unreviewed personal or free-text metadata is not displayed.' : '';
   $('json').textContent = JSON.stringify(report, null, 2);

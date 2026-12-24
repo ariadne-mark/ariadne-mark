@@ -9,10 +9,18 @@ from ariadne_mark.watermark import valid_token
 
 
 class Registry:
-    def __init__(self, path: Path, *, read_only=False):
+    def __init__(self, path: Path, *, read_only=False, probe=True):
+        """``probe=False`` (read-only) defers every check to the first lookup.
+
+        Verification uses it: an unreadable registry then limits recovery only,
+        never the watermark and C2PA results of the same file.
+        """
         self.path = Path(path).resolve()
         self.read_only = read_only
-        if read_only:
+        if not probe:
+            if not read_only:
+                raise ValueError('Only a read-only registry can skip its opening check')
+        elif read_only:
             with self.connect() as db:
                 db.execute("SELECT token FROM assets LIMIT 0")
         else:
@@ -24,8 +32,9 @@ class Registry:
     @contextmanager
     def connect(self):
         # sqlite3's transaction context does not close a connection by itself.
+        # A reader waits briefly for a busy database; an export keeps the long wait.
         mode = '?mode=ro' if self.read_only else '?mode=rwc'
-        with closing(sqlite3.connect(self.path.as_uri() + mode, uri=True, timeout=30)) as db:
+        with closing(sqlite3.connect(self.path.as_uri() + mode, uri=True, timeout=3 if self.read_only else 30)) as db:
             db.execute('PRAGMA foreign_keys=ON')
             db.execute('PRAGMA query_only=ON' if self.read_only else 'PRAGMA synchronous=FULL')
             with db:

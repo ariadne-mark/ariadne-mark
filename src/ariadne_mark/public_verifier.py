@@ -95,7 +95,7 @@ def _public_scope(scope):
 
 
 def _public_recovery(recovery, sources, redacted, prefix):
-    allowed = ['status', 'binding', 'content_binding', 'record_scope']
+    allowed = ['status', 'reason', 'binding', 'content_binding', 'record_scope']
     result = {k: recovery[k] for k in allowed if k in recovery}
     recovered_manifest = recovery.get('manifest', {})
     if recovered_manifest:

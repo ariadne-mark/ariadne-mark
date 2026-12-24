@@ -57,6 +57,20 @@ reader snapshot. Persistent state, backup/restore, crash reconciliation and
 service availability need operator evidence. The kit tests restart persistence,
 not universal power-loss recovery or production backups.
 
+A registry failure limits recovery only. `/verify` and `ariadne verify` still
+return the watermark and C2PA results. `recovery.status` separates the cases:
+
+| `recovery.status` | Meaning |
+|---|---|
+| `found` / `unknown_id` | The lookup completed |
+| `registry_unavailable` | The registry could not be read (`registry_busy`, `registry_error`, `not_retried`); nothing is known about the ID |
+| `not_attempted`, reason `registry_not_configured` | No registry was supplied |
+| `not_attempted` | No confirmed ID to look up; see `watermark.status` |
+
+Verification waits up to 3 seconds for a locked registry, exports up to 30.
+The CLI exits 2 when a lookup failed. `/records/{id}` returns 503 in both the
+unavailable and the not-configured case. An export stops if its registry fails.
+
 Follow [production onboarding](production-onboarding.md) and retain the
 [operator record](../compliance/operator-evidence-template.md). Public TLS/DNS,
 accessibility, long-running load and real CA/TSA arrangements were not supplied

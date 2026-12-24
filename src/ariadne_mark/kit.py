@@ -9,6 +9,7 @@ from importlib.resources import files
 import json
 import os
 from pathlib import Path
+import sqlite3
 import stat
 from urllib.parse import urlsplit
 from ariadne_mark.errors import AriadneError
@@ -295,6 +296,8 @@ def check(root, *, runtime=False):
                 raise ValueError('Provider certificate is not currently valid')
         except (ValueError, OSError, AriadneError) as exc:
             errors.append(str(exc))
+        except sqlite3.Error as exc:
+            errors.append('Registry could not be opened: ' + type(exc).__name__)
     if runtime:
         from ariadne_mark.c2pa_runtime import runtime_info
         info = runtime_info()

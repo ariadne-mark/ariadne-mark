@@ -448,16 +448,37 @@ def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, t
     return _verification_result(path, c2pa, watermark, registry=None, video=True)
 
 
+def _registry_problem(exc):
+    """A fixed reason code; exception text can contain local paths."""
+    import sqlite3
+    if isinstance(exc, sqlite3.OperationalError) and any(word in str(exc) for word in ("locked", "busy")):
+        return "registry_busy"
+    return "registry_error"
+
+
 def _registry_recovery(path, token, schemes, registry, digest, *, trust_anchors=None, tsa_trust_anchors=None):
-    """Registry entry for one recovered ID, bound to the schemes that read it."""
-    stored = registry.get(token)
+    """Registry entry for one recovered ID, bound to the schemes that read it.
+
+    A failed lookup is ``registry_unavailable``: it is neither an unknown ID nor
+    a reason to withhold the watermark and C2PA results already obtained.
+    """
+    try:
+        stored = registry.get(token)
+    except Exception as exc:  # any registry backend; no message or path is reported
+        return {"status": "registry_unavailable", "reason": _registry_problem(exc),
+                "binding": "watermark_only_not_cryptographic"}
     recovery = {"status": "found" if stored else "unknown_id", "binding": "watermark_only_not_cryptographic"}
     if stored:
         recovery.update(record=stored["record"],
                         content_binding="exact_registered_file" if digest() == stored["sha256"] else "not_verified",
                         record_scope="registry_entry_for_id_not_authenticated_source_of_this_copy")
         if hasattr(registry, 'get_manifest'):
-            bundle = registry.get_manifest(token=token)
+            try:
+                bundle = registry.get_manifest(token=token)
+            except Exception as exc:
+                bundle = None
+                recovery['manifest'] = {'status': 'not_checked', 'reason': 'manifest_integrity_failed'
+                    if isinstance(exc, ValueError) else _registry_problem(exc)}
             if bundle is not None:
                 from ariadne_mark.softbinding import compatible_manifest_algorithms, inspect_recovered
                 if bundle['algorithm'] in compatible_manifest_algorithms(schemes, video=path.suffix.lower() == '.mp4'):
@@ -469,6 +490,11 @@ def _registry_recovery(path, token, schemes, registry, digest, *, trust_anchors=
                     except (ValueError, OSError, ImportError, AriadneError):
                         recovery['manifest'] = {'status': 'not_checked', 'reason': 'manifest_validation_failed'}
     return recovery
+
+
+def registry_lookup_failed(recovery):
+    """True when any lookup for this file could not be completed."""
+    return any(row.get("status") == "registry_unavailable" for row in [recovery, *(recovery.get("per_id") or [])])
 
 
 def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchors=None, tsa_trust_anchors=None):
@@ -488,7 +514,7 @@ def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchor
                 digest_value.append(hashlib.file_digest(content, "sha256").hexdigest())
         return digest_value[0]
 
-    recovery = {"status": "not_attempted"}
+    recovery = {"status": "not_attempted", **({"reason": "registry_not_configured"} if registry is None else {})}
     token = watermark.get("token")
     multiple = watermark.get("status") == "multiple_ids"
     if token and registry is not None:
@@ -499,18 +525,22 @@ def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchor
     elif multiple and registry is not None:
         # One lookup per confirmed ID, each tied to the schemes that read it.
         # No ID is chosen for the file; a single unconfirmed read is not looked up.
-        per_id, lookups = [], 0
+        # After one failed lookup the rest are not retried, so the wait stays bounded.
+        per_id, lookups, unavailable = [], 0, False
         for entry in watermark.get("ids", []):
             schemes = sorted({basis["algorithm"] for basis in entry["bases"]})
             row = {"token": entry["token"], "algorithms": schemes}
             if entry["status"] != "confirmed":
                 row.update(status="not_attempted", reason="id_not_confirmed")
+            elif unavailable:
+                row.update(status="registry_unavailable", reason="not_retried")
             elif lookups >= MAX_REGISTRY_LOOKUPS:
                 row.update(status="not_attempted", reason="lookup_limit")
             else:
                 lookups += 1
                 row.update(_registry_recovery(path, entry["token"], schemes, registry, digest,
                                               trust_anchors=trust_anchors, tsa_trust_anchors=tsa_trust_anchors))
+                unavailable = row["status"] == "registry_unavailable"
             per_id.append(row)
         recovery = {"status": "per_id", "per_id": per_id, "automatic_selection": "none"}
     signed_id_observed = None
@@ -559,6 +589,8 @@ def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchor
         label += "; watermark check incomplete"
     if video and (token or multiple) and c2pa["status"] != "verified_claim":
         label += "; sampled video evidence only"
+    if registry_lookup_failed(recovery):
+        label += "; registry unavailable"
     return {"schema_version": REPORT_SCHEMA_VERSION, "label": label, "c2pa": c2pa, "watermark": watermark,
             "recovery": recovery, "token_mismatch": mismatch, "signed_id_observed": signed_id_observed}
 
