@@ -87,7 +87,8 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
     windows = {}
     from ariadne_mark.video.policy import WindowSelector, period_for
     profile = getattr(marker, "profile", "resilient")
-    selector = WindowSelector(profile)
+    research = getattr(marker, "research_schedule", None)
+    selector = research.selector() if research is not None else WindowSelector(profile)
     last_pts = None
     decoded_end = Fraction(0)
     with (marker.encoding_session(token) if hasattr(marker, "encoding_session") else nullcontext()) as watermark_session, av.open(str(source), format="mp4", options={"protocol_whitelist": "file", "codec_whitelist": "h264,hevc,aac", "enable_drefs": "0"}) as incoming, av.open(str(silent), "w") as outgoing:
@@ -204,8 +205,9 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
                                "bypass": "explicit_encoder_format_preserve_code_values"},
             "profile": getattr(marker, "profile", "legacy"),
             "marked_frames": marked_frames,
-            "watermark_period_s": period_for(profile),
-            "watermark_window_ms": 125 if selector.period else None,
+            "watermark_period_s": period_for(profile) if research is None else float(research.period),
+            "watermark_window_ms": (125 if selector.period else None) if research is None else None,
+            **({} if research is None else {"research_schedule": {"period_s": str(research.period), "window_s": None if research.window is None else str(research.window), "frames": research.frames, "phase": research.phase, "seed": research.seed}}),
             "watermark_windows": [{"index": i, "marked_frames": n} for i, n in windows.items()],
             "watermark_stats": getattr(watermark_session, "stats", {})}
 

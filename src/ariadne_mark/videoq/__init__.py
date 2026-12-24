@@ -330,12 +330,12 @@ class VideoWatermarker:
         with self._lock:
             return self._request({'op': 'aggregate', 'logits': logits})[0].get('token')
 
-    def scan_video(self, path, *, max_frames=2000, max_seconds=120, max_hypotheses=512):
+    def scan_video(self, path, *, max_frames=2000, max_seconds=120, max_hypotheses=512, extra_periods=()):
         from ariadne_mark.video.detection import scan_video
         # One worker operation owns its decoder state through the complete scan.
         with self._lock:
             return scan_video(path, self, max_frames=max_frames, max_seconds=max_seconds,
-                              max_hypotheses=max_hypotheses)
+                              max_hypotheses=max_hypotheses, extra_periods=extra_periods)
 
     def close(self):
         """Stop the shared worker process (idempotent for every profile view)."""

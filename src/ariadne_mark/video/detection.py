@@ -10,7 +10,7 @@ from collections import Counter
 from ariadne_mark.errors import UnsupportedMedia
 
 
-def phase_groups(times, *, max_hypotheses=512):
+def phase_groups(times, *, max_hypotheses=512, extra_periods=()):
     """Bounded unknown-phase bank, independent of timestamp denominators.
 
     Up to 64 observed phase representatives per second (15.625 ms bins) for
@@ -25,11 +25,13 @@ def phase_groups(times, *, max_hypotheses=512):
     relative = [t - times[0] for t in times]
     seen = set()
     yielded = 0
-    for period in (1, 2, 5):
+    # Research branch: extra periods are tried last and only inside the same
+    # total budget, so the released bank and its completeness do not change.
+    for period in (1, 2, 5, *extra_periods):
         bins = {}
         for timestamp in relative:
             phase = timestamp % period
-            bucket = min(int(phase * 64), period * 64 - 1)
+            bucket = min(int(phase * 64), int(period * 64) - 1)
             # Choose an observed phase nearest the bin center, deterministically.
             rank = (abs(phase - (bucket + .5) / 64), phase)
             if bucket not in bins or rank < bins[bucket][0]:
@@ -44,13 +46,14 @@ def phase_groups(times, *, max_hypotheses=512):
                 continue
             seen.add(indices)
             if yielded >= max_hypotheses:
-                yield None
+                if period not in extra_periods:
+                    yield None
                 return
             yielded += 1
             yield period, phase, indices
 
 
-def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses=512):
+def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses=512, extra_periods=()):
     import av
     from ariadne_mark.video import probe, validate_decoder_streams, _orient, frame_identity
     from ariadne_mark.video.color import frame_image
@@ -108,7 +111,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
     aggregate_candidates = set()
     hypotheses_complete = True
     if not direct and len(candidates) <= 1:
-        for group in phase_groups(timestamps, max_hypotheses=max_hypotheses):
+        for group in phase_groups(timestamps, max_hypotheses=max_hypotheses, extra_periods=extra_periods):
             if group is None or time.monotonic() - start >= max_seconds:
                 hypotheses_complete = False
                 reason = reason or "aggregate_budget"
