@@ -94,6 +94,9 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
     with (marker.encoding_session(token) if hasattr(marker, "encoding_session") else nullcontext()) as watermark_session, av.open(str(source), format="mp4", options={"protocol_whitelist": "file", "codec_whitelist": "h264,hevc,aac", "enable_drefs": "0"}) as incoming, av.open(str(silent), "w") as outgoing:
         validate_decoder_streams(incoming)
         stream = incoming.streams.video[0]
+        # PyAV decodes one frame at a time by default; frame threads give the
+        # same frames in the same order and use the idle core during marking.
+        stream.thread_type = "AUTO"
         rate = stream.average_rate or Fraction(24, 1)
         encoded = outgoing.add_stream("libx264", rate=rate)
         encoded.width, encoded.height = (info["height"], info["width"]) if info["rotation"] % 180 else (info["width"], info["height"])
