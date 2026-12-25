@@ -85,7 +85,7 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
     frames = 0
     marked_frames = 0
     windows = {}
-    from ariadne_mark.video.policy import WindowSelector, period_for
+    from ariadne_mark.video.policy import WINDOW_FRAMES, WindowSelector, period_for
     profile = getattr(marker, "profile", "resilient")
     research = getattr(marker, "research_schedule", None)
     selector = research.selector() if research is not None else WindowSelector(profile)
@@ -206,7 +206,8 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
             "profile": getattr(marker, "profile", "legacy"),
             "marked_frames": marked_frames,
             "watermark_period_s": period_for(profile) if research is None else float(research.period),
-            "watermark_window_ms": (125 if selector.period else None) if research is None else None,
+            "watermark_window_ms": (125 if selector.period and not selector.frames else None) if research is None else None,
+            **({"watermark_window_frames": WINDOW_FRAMES[profile]} if research is None and profile in WINDOW_FRAMES else {}),
             **({} if research is None else {"research_schedule": {"period_s": str(research.period), "window_s": None if research.window is None else str(research.window), "frames": research.frames, "phase": research.phase, "seed": research.seed}}),
             "watermark_windows": [{"index": i, "marked_frames": n} for i, n in windows.items()],
             "watermark_stats": getattr(watermark_session, "stats", {})}

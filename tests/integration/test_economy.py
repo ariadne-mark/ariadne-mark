@@ -45,7 +45,7 @@ class EconomyIntegrationTests(unittest.TestCase):
             with av.open(str(path)) as c:
                 return [float(f.pts * f.time_base) for f in c.decode(video=0)]
         receipts = []
-        for mode in ['economy_5s', 'economy_2s', 'resilient']:
+        for mode in ['economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient']:
             with self.subTest(mode=mode):
                 options = {'audio_kind': 'original'}
                 if mode == 'economy_2s':
@@ -53,7 +53,7 @@ class EconomyIntegrationTests(unittest.TestCase):
                     config['sdk'].update(audio_kind='original', video_profile=mode)
                     config['deployment']['disclosure'] = 'none'
                     options = {'profile': config}
-                elif mode == 'resilient':
+                elif mode != 'economy_2s_8f':  # the default is exercised without naming it
                     options['video_profile'] = mode
                 output = self.path / (mode + '.mp4')
                 receipt = self.sdk.mark(source, output, self.record('video'), **options)
@@ -73,12 +73,12 @@ class EconomyIntegrationTests(unittest.TestCase):
                 else:
                     self.assertEqual(receipt['video']['marked_frames'], receipt['video']['frames_encoded'])
                 self.assertEqual(self.sdk.verify(output)['watermark']['token'], receipt['token'])
-        self.assertEqual(len({r['token'] for r in receipts}), 3)
+        self.assertEqual(len({r['token'] for r in receipts}), 4)
 
     def test_missing_later_window_is_not_published(self):
         from ariadne_mark.errors import VerificationFailed
         source = self.long_video(audio=False)
-        marker = self.sdk.video_marker
+        marker = self.sdk._select_video_marker('economy_5s')
         original = marker.encode_frames
         calls = 0
         def stop_after_first_window(images, token):
@@ -88,7 +88,7 @@ class EconomyIntegrationTests(unittest.TestCase):
         marker.encode_frames = stop_after_first_window
         target = self.path / 'partial.mp4'
         with self.assertRaises(VerificationFailed):
-            self.sdk.mark(source, target, self.record('video'))
+            self.sdk.mark(source, target, self.record('video'), video_profile='economy_5s')
         self.assertFalse(target.exists())
         self.assertFalse(target.with_name(target.name + '.receipt.json').exists())
         with self.sdk.registry.connect() as db:
@@ -111,7 +111,7 @@ class EconomyIntegrationTests(unittest.TestCase):
     def test_worker_death_after_last_selected_frame_fails_before_publication(self):
         from ariadne_mark.errors import AriadneError
         source = self.long_video(audio=False)
-        marker = self.sdk.video_marker
+        marker = self.sdk._select_video_marker('economy_5s')
         original = marker.encode_frames
         calls = 0
         def die_after_four(images, token):
@@ -124,7 +124,7 @@ class EconomyIntegrationTests(unittest.TestCase):
         marker.encode_frames = die_after_four
         target = self.path / 'dead-worker.mp4'
         with self.assertRaises(AriadneError):
-            self.sdk.mark(source, target, self.record('video'))
+            self.sdk.mark(source, target, self.record('video'), video_profile='economy_5s')
         self.assertFalse(target.exists())
         self.assertFalse(target.with_name(target.name + '.receipt.json').exists())
 
@@ -134,7 +134,7 @@ class EconomyIntegrationTests(unittest.TestCase):
             return self.sdk.mark(source, self.path / (mode + '.mp4'), self.record('video'), video_profile=mode)
         with ThreadPoolExecutor(max_workers=2) as pool:
             receipts = list(pool.map(export, ['economy_5s', 'economy_2s']))
-        self.assertEqual(self.sdk.video_marker.profile, 'economy_5s')
+        self.assertEqual(self.sdk.video_marker.profile, 'economy_2s_8f')
         self.assertNotEqual(receipts[0]['token'], receipts[1]['token'])
         for mode, receipt in zip(['economy_5s', 'economy_2s'], receipts):
             self.assertEqual(receipt['video']['profile'], mode)

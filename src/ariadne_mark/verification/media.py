@@ -395,7 +395,8 @@ def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, t
     """
     from ariadne_mark.video import selected_window_frames, sample_frames, _orient, frame_identity
     from ariadne_mark.video.color import frame_image
-    if engine.profile not in {"economy_5s", "economy_2s"}:
+    from ariadne_mark.video.policy import ECONOMY_PROFILES
+    if engine.profile not in ECONOMY_PROFILES:
         frames = list(sample_frames(path))
         raw, aggregate = engine.decode_frames(frames)
         rows = _annotate(raw, frames, 0, engine.algorithm)

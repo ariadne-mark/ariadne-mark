@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from ariadne_mark.errors import AriadneError
 
 NGINX_IMAGE = 'nginx@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311'
-PROFILES = {'economy_5s', 'economy_2s', 'resilient'}
+PROFILES = {'economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient'}
 # RFC 2606 / RFC 6761 reserved names: documentation and special-use domains
 # can never be an operator's public production origin (ISS-16).
 RESERVED_NAMES = ('example', 'example.com', 'example.net', 'example.org', 'test', 'invalid', 'localhost')
@@ -215,7 +215,7 @@ def initialize(directory, *, publisher, system, system_version, development=Fals
     _dump(root / 'batch.example.json', {'schema_version': 1, 'jobs': [
         {'source': 'your-final-image.png', 'destination': 'marked-image.png', 'created_at': None},
         {'source': 'your-final-video.mp4', 'destination': 'marked-video.mp4', 'created_at': None,
-         'video_profile': 'economy_5s', 'audio_kind': 'none'}]})
+         'video_profile': 'economy_2s_8f', 'audio_kind': 'none'}]})
     # The SDK image is pinned by immutable image ID with ./pin-image.sh after a
     # local build; a tag can silently name another object on a shared host.
     _write(root / '.env', f'KIT_SDK_VERSION={sdk_version()}\nKIT_SDK_IMAGE=\nKIT_NGINX_IMAGE={NGINX_IMAGE}\n'

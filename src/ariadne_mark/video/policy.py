@@ -2,25 +2,30 @@
 import hashlib
 from fractions import Fraction
 
-DEFAULT_PROFILE = "economy_5s"
-PROFILES = ("economy_5s", "economy_2s", "resilient")
+DEFAULT_PROFILE = "economy_2s_8f"
+PROFILES = ("economy_5s", "economy_2s", "economy_2s_8f", "resilient")
+ECONOMY_PROFILES = ("economy_5s", "economy_2s", "economy_2s_8f")
 LEGACY_PROFILES = ("fast",)
 WINDOW = Fraction(1, 8)
+# Frames per window where a preset counts frames instead of the 125 ms duration.
+WINDOW_FRAMES = {"economy_2s_8f": 8}
 
 
 def validate_profile(profile):
     if not isinstance(profile, str) or profile not in PROFILES + LEGACY_PROFILES:
-        raise ValueError("video_profile must be economy_5s, economy_2s or resilient (fast is legacy)")
+        raise ValueError("video_profile must be economy_5s, economy_2s, economy_2s_8f or resilient (fast is legacy)")
     return profile
 
 
 def period_for(profile):
     validate_profile(profile)
-    return {"economy_5s": 5, "economy_2s": 2}.get(profile)
+    return {"economy_5s": 5, "economy_2s": 2, "economy_2s_8f": 2}.get(profile)
 
 
 class WindowSelector:
     """Select 125ms PTS windows, relative to the first presented frame.
+
+    economy_2s_8f takes the first eight presented frames of each period.
 
     Always include the first observed frame in each occupied period: VFR/low
     FPS can otherwise step completely over a nominal 125ms window. No frames
@@ -29,8 +34,10 @@ class WindowSelector:
 
     def __init__(self, profile):
         self.period = period_for(profile)
+        self.frames = WINDOW_FRAMES.get(profile)
         self.origin = None
         self.last_window = None
+        self.count = 0
 
     def select(self, timestamp):
         timestamp = Fraction(timestamp)
@@ -42,7 +49,13 @@ class WindowSelector:
         if self.period is None:
             return True, None
         window = int(relative // self.period)
-        selected = window != self.last_window or relative % self.period < WINDOW
+        if window != self.last_window:
+            self.count = 0
+        self.count += 1
+        if self.frames is not None:
+            selected = self.count <= self.frames
+        else:
+            selected = self.count == 1 or relative % self.period < WINDOW
         self.last_window = window
         return selected, window
 

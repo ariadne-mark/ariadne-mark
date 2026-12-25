@@ -1,7 +1,7 @@
 import unittest
 from fractions import Fraction
 
-from ariadne_mark.video.policy import WindowSelector
+from ariadne_mark.video.policy import ResearchSchedule, WindowSelector
 from ariadne_mark.videoq import VideoWatermarker
 from ariadne_mark.pipeline import SDK
 from ariadne_mark.profiles import template, validate, evaluate
@@ -9,20 +9,38 @@ from ariadne_mark.profiles import template, validate, evaluate
 
 class EconomyPolicyTests(unittest.TestCase):
     def test_nonzero_timebase_and_window_boundaries(self):
-        for profile, expected in [('economy_5s', 6), ('economy_2s', 15), ('resilient', 240)]:
+        for profile, expected in [('economy_5s', 6), ('economy_2s', 15), ('economy_2s_8f', 40), ('resilient', 240)]:
             selector = WindowSelector(profile)
             rows = [selector.select(Fraction(700, 3) + Fraction(i, 24)) for i in range(240)]
             self.assertEqual(sum(selected for selected, _ in rows), expected)
-            self.assertEqual(rows[3][0], profile == 'resilient')
+            self.assertEqual(rows[3][0], profile in ('resilient', 'economy_2s_8f'))
 
     def test_vfr_gap_does_not_skip_an_occupied_period(self):
         selector = WindowSelector('economy_5s')
         rows = [selector.select(Fraction(t)) for t in ['9', '9.2', '14.3', '14.4', '25.8']]
         self.assertEqual(rows, [(True, 0), (False, 0), (True, 1), (False, 1), (True, 3)])
 
+    def test_eight_frame_windows_match_the_measured_schedule(self):
+        for fps in [24, 25, 30, 60, Fraction(30000, 1001)]:
+            times = [Fraction(5, 3) + Fraction(i) / fps for i in range(int(9 * fps))]
+            product, measured = WindowSelector('economy_2s_8f'), ResearchSchedule(2, frames=8).selector()
+            self.assertEqual([product.select(t) for t in times], [measured.select(t) for t in times])
+        # A gap: the first presented frame of every occupied period is marked, nothing is invented.
+        selector = WindowSelector('economy_2s_8f')
+        self.assertEqual([selector.select(Fraction(t)) for t in ['9', '10.9', '15.5']], [(True, 0), (True, 0), (True, 3)])
+
+    def test_old_config_never_becomes_the_new_default(self):
+        config = template()
+        self.assertEqual(config['sdk']['video_profile'], 'economy_2s_8f')
+        config['sdk']['video_profile'] = 'economy_5s'
+        self.assertEqual(evaluate(validate(config))['sdk_options']['video_profile'], 'economy_5s')
+        del config['sdk']['video_profile']
+        self.assertIsNone(validate(config)['sdk']['video_profile'])
+
     def test_lazy_default_and_per_export_worker_selection(self):
         with SDK() as sdk:
-            self.assertEqual(sdk.video_marker.profile, 'economy_5s')
+            self.assertEqual(sdk.video_marker.profile, 'economy_2s_8f')
+            self.assertEqual(sdk.video_marker.profile_id, 'economy-2s-8frames-cpu-v1')
             self.assertIsNone(sdk.video_marker._process)
             two = sdk._select_video_marker('economy_2s')
             self.assertIs(two, sdk._select_video_marker('economy_2s'))

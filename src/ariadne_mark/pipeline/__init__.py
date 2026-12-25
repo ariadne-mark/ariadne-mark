@@ -16,7 +16,7 @@ from ariadne_mark.verification.media import open_image, verify_file, inspect_c2p
 from ariadne_mark.watermark import new_token, LazyWatermarker
 from ariadne_mark.videoq import VideoWatermarker
 from ariadne_mark.version import sdk_version
-from ariadne_mark.video.policy import DEFAULT_PROFILE, validate_profile
+from ariadne_mark.video.policy import DEFAULT_PROFILE, ECONOMY_PROFILES, validate_profile
 
 MAX_OUTPUT_BYTES = 512 * 1024 * 1024
 
@@ -246,7 +246,7 @@ class SDK:
                       algorithm=getattr(engine, "algorithm", "adobe.trustmark.Q.bch5"),
                       payload_format=getattr(engine, "payload_format", "ariadne-v1"),
                       watermark_profile=getattr(engine, "profile_id", None), tsa_trust_anchors=self.tsa_trust_anchors)
-            economy = video and getattr(engine, "profile", None) in {"economy_5s", "economy_2s"}
+            economy = video and getattr(engine, "profile", None) in ECONOMY_PROFILES
             if video and isinstance(engine, VideoWatermarker):
                 from ariadne_mark.verification.media import verify_video_export
                 checked = verify_video_export(signed, engine,
