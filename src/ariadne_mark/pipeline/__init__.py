@@ -132,17 +132,22 @@ class SDK:
                 raise ValueError('Invalid Ariadne watermark ID')
         report = self.verify(path)
         recovery = report.get('recovery', {})
+        unread = 'The registry could not be read; this says nothing about whether a manifest exists'
         if recovery.get('status') == 'per_id':
             if token is None:
                 raise VerificationFailed('Multiple watermark IDs found; automatic manifest recovery is ambiguous. '
                                          'Select one confirmed ID explicitly')
             selected = next((row for row in recovery['per_id'] if row['token'] == token), None)
+            if selected is not None and selected.get('status') == 'registry_unavailable':
+                raise VerificationFailed(unread)
             if selected is None or selected.get('status') != 'found':
                 raise VerificationFailed('The selected ID was not a confirmed, registered ID in this file')
             recovered = selected.get('manifest', {})
         else:
             if token is not None and token != report['watermark'].get('token'):
                 raise VerificationFailed('The selected ID was not recovered from this file')
+            if recovery.get('status') == 'registry_unavailable':
+                raise VerificationFailed(unread)
             token = report['watermark'].get('token')
             recovered = recovery.get('manifest', {})
         if (not token or recovered.get('soft_binding') != 'matched'
