@@ -7,9 +7,10 @@ One SDK/wheel and the same TrustMark Q / BCH5 / strength1 runtime support:
 | `economy_5s` | Fresh signal on each frame in 125 ms windows every 5 seconds | No |
 | `economy_2s` | Same windows every 2 seconds | No |
 | `economy_2s_8f` | Fresh signal on the first 8 frames of every 2 seconds | Yes (research branch) |
+| `social_2s` | Every 2 seconds: 4 frames marked whole, then 4 frames with three marked 9:16 columns | No (research branch) |
 | `resilient` | Fresh signal on every frame | No |
 
-At 24 fps and 10 seconds, these normally select 6, 15, 40 and 240 frames respectively.
+At 24 fps and 10 seconds, these normally select 6, 15, 40, 40 and 240 frames respectively.
 Selection uses exact relative PTS, not a nominal FPS counter. Include the first
 observed frame in each occupied period even if low FPS/VFR steps over the
 nominal window. Preserve the rest of the timeline; do not insert frames in gaps.
@@ -50,6 +51,24 @@ video export stays blocked until a mode is chosen; they never switch to the new 
 setting is included in the configuration fingerprint. A configured product
 profile takes precedence over the SDK constructor's default. Image processing
 is unchanged by the video preset.
+
+## Social 2s: vertical crops of horizontal video
+
+`social_2s` is meant for 16:9 video that others may cut to 9:16 at the left, the
+centre or the right. A mark spread over the whole frame does not survive such a
+cut; a complete mark inside the column does. The rest of the picture between the
+columns is not changed in these frames.
+
+- It does not cover a crop at an arbitrary position: on eight tuning clips 3 of
+  24 random positions were read. The margin is about 32 px of 606.
+- An uncropped excerpt sees only four whole marked frames per period, as with
+  `economy_2s`, not eight.
+- Upright, square and 4:3 video, and video with columns below 256 px, have no
+  room for three columns. All eight frames are then marked whole, as in
+  `economy_2s_8f`; `video.watermark_columns.reason` in the receipt says so.
+- Export cuts out every column and reads it alone. A window with all four
+  column frames needs an ID in each column, otherwise nothing is published.
+- The model runs three times per column frame, so export takes longer.
 
 ## Export read-back and blind verification
 
@@ -129,7 +148,7 @@ from ariadne_mark.registry import Registry
 sdk = SDK(
     identity=SigningIdentity.from_directory(Path(".ariadne/dev"), allow_dev=True),
     registry=Registry(Path(".ariadne/registry.sqlite3")),
-    video_profile="economy_2s_8f",  # default; also economy_5s, economy_2s or resilient
+    video_profile="economy_2s_8f",  # default; also economy_5s, economy_2s, social_2s or resilient
 )
 # record: ProvenanceRecord with actual publisher/system/time and media_kind VIDEO
 receipt = sdk.mark(Path("input.mp4"), Path("output.mp4"), record,

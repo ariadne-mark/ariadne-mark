@@ -63,6 +63,7 @@ ariadne runtime check
 | **Economy5s** (`economy_5s`) | Marks a 125 ms window every 5 seconds |
 | **Economy2s** (`economy_2s`) | Marks a 125 ms window every 2 seconds |
 | **Economy2s, 8 frames** (research-branch default, `economy_2s_8f`) | Marks the first 8 frames of every 2 seconds |
+| **Social2s** (research branch, `social_2s`) | Every 2 seconds: 4 frames marked whole, then 4 frames with one mark in each of three 9:16 columns (left, centre, right) |
 | **Resilient** (`resilient`) | Processes every frame |
 
 All modes use the same CPU video runtime. Select a profile with `--video-profile` or the SDK’s `video_profile` option. Mark each final rendition and test the actual delivery path. Cropping, letterboxing, heavy compression and short edits can remove signals, particularly with sparse marking. See [video modes and read-back checks](docs/implementation/video-profiles.md), [CPU measurements](docs/benchmarks/0.7.3a4-performance-2026-11-15.md) and [delivery transform results](docs/benchmarks/0.7.3a4-delivery-2026-11-18.md). The linked measurements cover v0.7.3a4. Use them as reference and measure CPU time and memory on your own media before planning capacity for v0.7.3b2.

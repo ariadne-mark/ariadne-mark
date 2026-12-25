@@ -386,16 +386,20 @@ class _NoDecoder(Exception):
         self.reason = reason
 
 
-def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, tsa_trust_anchors=None):
+def verify_video_export(path, engine, expected_windows, *, expected_columns=None, trust_anchors=None, tsa_trust_anchors=None):
     """Known-schedule export read-back, separate from blind public verification.
 
     At least one independently decoded ID per occupied window. Failed decoder
     observations remain in the receipt. The expected payload is never passed
     to the decoder; SDK.mark compares the returned evidence after this call.
+
+    social_2s: every column is cut out and read on its own, at least one ID per
+    column and window. Only windows with all their column frames are required;
+    a shorter one at the end of the file is read and reported.
     """
     from ariadne_mark.video import selected_window_frames, sample_frames, _orient, frame_identity
     from ariadne_mark.video.color import frame_image
-    from ariadne_mark.video.policy import ECONOMY_PROFILES
+    from ariadne_mark.video.policy import COLUMN_NAMES, ECONOMY_PROFILES, WHOLE_FRAMES, WINDOW_FRAMES
     if engine.profile not in ECONOMY_PROFILES:
         frames = list(sample_frames(path))
         raw, aggregate = engine.decode_frames(frames)
@@ -407,20 +411,36 @@ def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, t
         return _verification_result(path, inspect_c2pa(path, trust_anchors=trust_anchors, tsa_trust_anchors=tsa_trust_anchors),
                                     watermark, registry=None, video=True)
     rows, found, seen = [], set(), set()
-    for frame, timestamp, window, rotation in selected_window_frames(path, engine.profile):
+    column_frames, columns_found, read_boxes = {}, {}, ()
+    for frame, timestamp, window, rotation, *boxes in selected_window_frames(path, engine.profile):
         seen.add(window)
-        if window in found:
+        if boxes:
+            read_boxes = boxes[0]
+            column_frames[window] = column_frames.get(window, 0) + 1
+            done = columns_found.setdefault(window, set())
+            views = [(name, box) for name, box in zip(COLUMN_NAMES, read_boxes) if name not in done]
+        else:
+            views = [] if window in found else [(None, None)]
+        if not views:
             continue
         identity = frame_identity(frame)
-        observations, _ = engine.decode_frames([(_orient(frame_image(frame), rotation), timestamp)])
-        if len(observations) != 1:
-            raise AriadneError("Incomplete Economy read-back")
-        row = {**observations[0], "window": window, "algorithm": engine.algorithm, "pass": 0}
-        if identity and "frame" not in row:
-            row["frame"] = identity
-        rows.append(row)
-        if row.get("token"):
-            found.add(window)
+        image = _orient(frame_image(frame), rotation)
+        for name, box in views:
+            view = image if name is None else image.crop((box[0], box[1], box[0] + box[2], box[1] + box[3]))
+            observations, _ = engine.decode_frames([(view, timestamp)])
+            if len(observations) != 1:
+                raise AriadneError("Incomplete Economy read-back")
+            row = {**observations[0], "window": window, "algorithm": engine.algorithm, "pass": 0}
+            if name is not None:
+                row["region"] = name
+            if identity and "frame" not in row:
+                row["frame"] = identity
+            rows.append(row)
+            if row.get("token"):
+                if name is None:
+                    found.add(window)
+                else:
+                    done.add(name)
     watermark = summarize_watermarks(rows, [], video=True)
     all_windows_have_id = seen == set(expected_windows) == found
     # Export diagnostics have a known schedule plus a separately signed exact
@@ -442,6 +462,20 @@ def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, t
         "observed_windows": sorted(seen), "windows_with_id": sorted(found),
         "all_windows_have_id": all_windows_have_id,
         "interpretation": "known_schedule_export_check_not_blind_search"}
+    if engine.profile in WHOLE_FRAMES:
+        planned = expected_columns or {}
+        planned_frames = {w["index"]: w["marked_frames"] for w in planned.get("windows", ())}
+        same_plan = column_frames == planned_frames and (
+            not planned_frames or [list(box) for box in read_boxes] == planned.get("boxes"))
+        full = WINDOW_FRAMES[engine.profile] - WHOLE_FRAMES[engine.profile]
+        required = sorted(w for w, n in column_frames.items() if n == full)
+        missing = [{"window": w, "columns": [n for n in COLUMN_NAMES if n not in columns_found[w]]}
+                   for w in sorted(column_frames) if len(columns_found[w]) < len(COLUMN_NAMES)]
+        watermark["export_window_readback"].update(
+            columns=[{"name": n, "box": list(b)} for n, b in zip(COLUMN_NAMES, read_boxes)],
+            column_windows=sorted(column_frames), required_column_windows=required, columns_without_id=missing,
+            same_columns_as_export=same_plan,
+            all_columns_have_id=same_plan and not any(m["window"] in required for m in missing))
     passes = [_pass_summary(0, engine, engine.algorithm, rows, selection="known_schedule_windows",
                             preprocessing=VIDEO_VIEW, coverage="scheduled_windows")]
     watermark["evidence_scope"] = _evidence_scope(passes, [], video=True)

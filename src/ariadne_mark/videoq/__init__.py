@@ -137,7 +137,8 @@ class VideoWatermarker:
         self.profile_id = {'fast': 'fast-cpu-v2', 'resilient': 'resilient-cpu-candidate-v1',
                            'economy_5s': 'economy-5s-125ms-cpu-v1',
                            'economy_2s': 'economy-2s-125ms-cpu-v1',
-                           'economy_2s_8f': 'economy-2s-8frames-cpu-v1'}[profile]
+                           'economy_2s_8f': 'economy-2s-8frames-cpu-v1',
+                           'social_2s': 'social-2s-4whole-4columns-cpu-v1'}[profile]
         self.threads = threads
         self.timeout = timeout
         # Worker state lives in one holder so profile views can share it.

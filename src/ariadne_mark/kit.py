@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from ariadne_mark.errors import AriadneError
 
 NGINX_IMAGE = 'nginx@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311'
-PROFILES = {'economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient'}
+PROFILES = {'economy_5s', 'economy_2s', 'economy_2s_8f', 'social_2s', 'resilient'}
 # RFC 2606 / RFC 6761 reserved names: documentation and special-use domains
 # can never be an operator's public production origin (ISS-16).
 RESERVED_NAMES = ('example', 'example.com', 'example.net', 'example.org', 'test', 'invalid', 'localhost')

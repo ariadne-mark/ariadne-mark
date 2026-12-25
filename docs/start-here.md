@@ -72,7 +72,7 @@ ariadne kit check deployments/demo --runtime
 Put a supported final file under `deployments/demo/inputs/`. Copy the generated
 `batch.example.json` to `batch.json`. Supply its real source/destination and
 actual generation time with timezone; choose a new output name. For video,
-choose `economy_5s`, `economy_2s`, `economy_2s_8f` or `resilient`, and declare audio correctly.
+choose `economy_5s`, `economy_2s`, `economy_2s_8f`, `social_2s` or `resilient`, and declare audio correctly.
 The generated kit README has the Docker/Compose commands and pinned edge setup.
 Alternatively, with this environment and kit on the host:
 

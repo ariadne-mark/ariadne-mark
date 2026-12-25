@@ -45,7 +45,7 @@ class EconomyIntegrationTests(unittest.TestCase):
             with av.open(str(path)) as c:
                 return [float(f.pts * f.time_base) for f in c.decode(video=0)]
         receipts = []
-        for mode in ['economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient']:
+        for mode in ['economy_5s', 'economy_2s', 'economy_2s_8f', 'social_2s', 'resilient']:
             with self.subTest(mode=mode):
                 options = {'audio_kind': 'original'}
                 if mode == 'economy_2s':
@@ -65,7 +65,7 @@ class EconomyIntegrationTests(unittest.TestCase):
                 for a, b in zip(times(source), times(output)):
                     self.assertAlmostEqual(a, b, places=3)
                 self.assertEqual(len(times(source)), len(times(output)))
-                if mode.startswith('economy'):
+                if mode != 'resilient':
                     gate = receipt['verification']['watermark']['export_window_readback']
                     self.assertTrue(gate['all_windows_have_id'])
                     self.assertEqual(len(gate['expected_windows']), 2 if mode == 'economy_5s' else 3)
@@ -73,7 +73,20 @@ class EconomyIntegrationTests(unittest.TestCase):
                 else:
                     self.assertEqual(receipt['video']['marked_frames'], receipt['video']['frames_encoded'])
                 self.assertEqual(self.sdk.verify(output)['watermark']['token'], receipt['token'])
-        self.assertEqual(len({r['token'] for r in receipts}), 4)
+        self.assertEqual(len({r['token'] for r in receipts}), 5)
+
+    def test_social_mode_survives_a_crop_to_each_column(self):
+        source = self.path / 'wide.mp4'
+        self.ffmpeg('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=24:d=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', source)
+        output = self.path / 'social.mp4'
+        receipt = self.sdk.mark(source, output, self.record('video'), video_profile='social_2s', audio_kind='none')
+        columns = receipt['video']['watermark_columns']
+        self.assertEqual([w['marked_frames'] for w in columns['windows']], [4, 4, 4])
+        self.assertTrue(receipt['verification']['watermark']['export_window_readback']['all_columns_have_id'])
+        for x, y, w, h in columns['boxes']:
+            cut = self.path / f'cut-{x}.mp4'
+            self.ffmpeg('-i', output, '-vf', f'crop={w}:{h}:{x}:{y}', '-c:v', 'libx264', '-crf', '18', '-map_metadata', '-1', cut)
+            self.assertEqual(self.sdk.verify(cut)['watermark'].get('token'), receipt['token'])
 
     def test_missing_later_window_is_not_published(self):
         from ariadne_mark.errors import VerificationFailed

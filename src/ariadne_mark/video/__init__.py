@@ -75,6 +75,18 @@ def _orient(image, rotation: int):
     return image.rotate(rotation, expand=True) if rotation % 360 else image
 
 
+def mark_columns(marker, image, boxes, token):
+    """One complete mark inside each box; the picture between the boxes stays as it is."""
+    result = image.convert("RGB")
+    pieces = [result.crop((x, y, x + w, y + h)) for x, y, w, h in boxes]
+    for (x, y, _, _), piece in zip(boxes, pieces):
+        marked = marker.encode_frames([piece], token)
+        if len(marked) != 1 or marked[0].size != piece.size:
+            raise AriadneError("Watermarker returned an incomplete column")
+        result.paste(marked[0], (x, y))
+    return result
+
+
 def encode_video(source: Path, destination: Path, marker, token: str, *, visible=False, altered=False) -> dict:
     import av
     from ariadne_mark.disclosure import apply_label
@@ -85,10 +97,13 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
     frames = 0
     marked_frames = 0
     windows = {}
-    from ariadne_mark.video.policy import WINDOW_FRAMES, WindowSelector, period_for
+    from ariadne_mark.video.policy import WHOLE_FRAMES, WINDOW_FRAMES, WindowSelector, column_boxes, period_for
     profile = getattr(marker, "profile", "resilient")
     research = getattr(marker, "research_schedule", None)
     selector = research.selector() if research is not None else WindowSelector(profile)
+    upright = (info["height"], info["width"]) if info["rotation"] % 180 else (info["width"], info["height"])
+    boxes = None if research is not None else column_boxes(profile, *upright)
+    column_windows = {}
     last_pts = None
     decoded_end = Fraction(0)
     with (marker.encoding_session(token) if hasattr(marker, "encoding_session") else nullcontext()) as watermark_session, av.open(str(source), format="mp4", options={"protocol_whitelist": "file", "codec_whitelist": "h264,hevc,aac", "enable_drefs": "0"}) as incoming, av.open(str(silent), "w") as outgoing:
@@ -116,13 +131,15 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
             outgoing.mux(packet)
         def flush():
             images = [row[0] for row in pending]
-            if hasattr(marker, "encode_frames"):
+            if pending[0][3]:  # a column frame is always alone, see below
+                marked = [mark_columns(marker, images[0], boxes, token)]
+            elif hasattr(marker, "encode_frames"):
                 marked = marker.encode_frames(images, token)
             else:
                 marked = [marker.encode(image, token, strength=1.5) for image in images]
             if len(marked) != len(pending):
                 raise AriadneError("Watermarker returned an incomplete frame batch")
-            for image, (_, pts, time_base) in zip(marked, pending):
+            for image, (_, pts, time_base, _) in zip(marked, pending):
                 output = converter.frame(image)
                 output.pts, output.time_base = pts, time_base
                 for packet in encoded.encode(output):
@@ -152,7 +169,14 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
                 image = _orient(converter.image(frame), info["rotation"])
                 if visible:
                     image = apply_label(image, altered=altered)
-                pending.append((image, frame.pts, frame.time_base))
+                in_columns = bool(boxes) and selector.in_columns()
+                if in_columns:
+                    if pending:
+                        flush()
+                    column_windows[window] = column_windows.get(window, 0) + 1
+                pending.append((image, frame.pts, frame.time_base, in_columns))
+                if in_columns:
+                    flush()
                 marked_frames += 1
                 if window is not None:
                     windows[window] = windows.get(window, 0) + 1
@@ -211,6 +235,11 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
             "watermark_period_s": period_for(profile) if research is None else float(research.period),
             "watermark_window_ms": (125 if selector.period and not selector.frames else None) if research is None else None,
             **({"watermark_window_frames": WINDOW_FRAMES[profile]} if research is None and profile in WINDOW_FRAMES else {}),
+            **({"watermark_columns": {
+                "boxes": [list(box) for box in boxes or ()], "whole_frames": WHOLE_FRAMES[profile],
+                "windows": [{"index": i, "marked_frames": n} for i, n in column_windows.items()],
+                "reason": None if boxes else "no_room_for_three_columns"}}
+               if research is None and profile in WHOLE_FRAMES else {}),
             **({} if research is None else {"research_schedule": {"period_s": str(research.period), "window_s": None if research.window is None else str(research.window), "frames": research.frames, "phase": research.phase, "seed": research.seed}}),
             "watermark_windows": [{"index": i, "marked_frames": n} for i, n in windows.items()],
             "watermark_stats": getattr(watermark_session, "stats", {})}
@@ -220,11 +249,14 @@ def selected_window_frames(path: Path, profile):
     """Decode scheduled export positions for read-back; no token is supplied.
 
     This is an export diagnostic for a known preset, not a blind detector.
+    A frame marked in columns carries its boxes as a fifth item.
     """
     import av
-    from ariadne_mark.video.policy import WindowSelector
+    from ariadne_mark.video.policy import WindowSelector, column_boxes
     selector = WindowSelector(profile)
     info = probe(path)
+    upright = (info["height"], info["width"]) if info["rotation"] % 180 else (info["width"], info["height"])
+    boxes = column_boxes(profile, *upright)
     with av.open(str(path), format="mp4", options={"protocol_whitelist": "file", "codec_whitelist": "h264,hevc,aac", "enable_drefs": "0"}) as container:
         validate_decoder_streams(container)
         last = None
@@ -239,7 +271,8 @@ def selected_window_frames(path: Path, profile):
             if selected:
                 # Defer the image conversion so callers can skip the rest of a
                 # window after one independently decoded ID.
-                yield frame, float(timestamp), window, info["rotation"]
+                row = (frame, float(timestamp), window, info["rotation"])
+                yield (*row, boxes) if boxes and selector.in_columns() else row
 
 
 class SampledFrame(tuple):

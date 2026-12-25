@@ -81,7 +81,7 @@ def main(argv=None) -> int:
     mark.add_argument("--timestamp-timeout", type=float, default=10.0, help="Seconds to wait for an authenticated TSA (relay)")
     mark.add_argument("--timestamp-ca-bundle", type=Path, help="Optional CA bundle for the authenticated TSA's HTTPS endpoint")
     mark.add_argument("--visible", action="store_true", help="Add an AI-generated/AI-altered visible label")
-    mark.add_argument("--video-profile", choices=["economy_5s", "economy_2s", "economy_2s_8f", "resilient", "fast"],
+    mark.add_argument("--video-profile", choices=["economy_5s", "economy_2s", "economy_2s_8f", "social_2s", "resilient", "fast"],
                       help="CPU video preset (default: economy_2s_8f; fast is legacy)")
     mark.add_argument("--audio-kind", choices=["none", "original", "synthetic", "unknown"], default="unknown")
     verify = commands.add_parser("verify", help="Verify supported claims without uploading media")

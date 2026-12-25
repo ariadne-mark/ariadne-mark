@@ -126,7 +126,7 @@ def public_report(report, sources=()):
             result['c2pa']['audio'] = c2pa['audio']
         known_profiles = {'fast-cpu-v1', 'fast-cpu-v2', 'fast-cpu-candidate-v1',
                           'resilient-cpu-candidate-v1', 'economy-5s-125ms-cpu-v1', 'economy-2s-125ms-cpu-v1',
-                          'economy-2s-8frames-cpu-v1'}
+                          'economy-2s-8frames-cpu-v1', 'social-2s-4whole-4columns-cpu-v1'}
         if isinstance(c2pa.get('watermark_profile'), str) and c2pa['watermark_profile'] in known_profiles:
             result['c2pa']['watermark_profile'] = c2pa['watermark_profile']
         if c2pa.get('record'):

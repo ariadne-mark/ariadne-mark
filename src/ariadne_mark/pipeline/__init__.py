@@ -255,7 +255,7 @@ class SDK:
             if video and isinstance(engine, VideoWatermarker):
                 from ariadne_mark.verification.media import verify_video_export
                 checked = verify_video_export(signed, engine,
-                    [w["index"] for w in details["watermark_windows"]], trust_anchors=self.trust_anchors, tsa_trust_anchors=self.tsa_trust_anchors)
+                    [w["index"] for w in details["watermark_windows"]], expected_columns=details.get("watermark_columns"), trust_anchors=self.trust_anchors, tsa_trust_anchors=self.tsa_trust_anchors)
             else:
                 checked = self._verify_export(signed, engine)
             samples = checked["watermark"].get("samples", [])
@@ -266,6 +266,7 @@ class SDK:
                     or not samples
                     or any(row["token"] not in {None, token} for row in samples)
                     or (economy and not checked["watermark"]["export_window_readback"]["all_windows_have_id"])
+                    or (economy and not checked["watermark"]["export_window_readback"].get("all_columns_have_id", True))
                     or (not economy and any(row["token"] != token for row in samples))):
                 matches = sum(row["token"] == token for row in samples)
                 raise VerificationFailed(f"Final read-back failed: C2PA={checked['c2pa']['status']}, watermark={checked['watermark']['status']}, matching frames={matches}/{len(samples)}; no output published")

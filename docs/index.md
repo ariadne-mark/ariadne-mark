@@ -26,7 +26,7 @@ Both records cover JPEG, PNG and MP4 under C2PA 2.4, starting at version 0.7.3b2
 - [Python integration](implementation/integration.md): persistent workers, records and retries.
 - [CLI and API reference](reference/api-cli.md): commands, result fields and exit codes.
 - [Final renditions](implementation/final-renditions.md): crop/resize before marking.
-- [Video modes](implementation/video-profiles.md): Economy5s, Economy2s, Economy2s with 8 frames and Resilient.
+- [Video modes](implementation/video-profiles.md): Economy5s, Economy2s, Economy2s with 8 frames, Social2s and Resilient.
 - [Supported formats](operations/support.md): dimensions, codecs, audio and known limits.
 
 ## Verify and operate
