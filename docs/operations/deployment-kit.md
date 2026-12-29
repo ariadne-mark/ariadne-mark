@@ -127,7 +127,9 @@ timeout, run `ariadne kit render DIRECTORY`, then recreate the affected services
 `kit init` copies the edge and Compose files into the kit, so an SDK upgrade does
 not change them. To take over new edge limits in an existing kit, run
 `ariadne kit render DIRECTORY` with the new SDK first, then replace
-`kit-proxy.conf` with the copy from a newly initialized kit and recreate the edge.
+`kit-proxy.conf` and `compose.yaml` with the copies from a newly initialized kit
+and recreate the services. `kit check` warns `temporary_space_too_small` until
+the verifier's `/tmp` fits the upload limit.
 
 The public verifier returns the reviewed fields, separate signature/issuer
 trust/asset-binding states and a signed JWS receipt. Independently pin

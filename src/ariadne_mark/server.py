@@ -1,9 +1,11 @@
 """Small self-hosted verifier: bounded uploads, single inference, no persistence."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import errno
 import json
 import hashlib
 import io
+import shutil
 from pathlib import Path
 import tempfile
 import threading
@@ -32,6 +34,36 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
 # Seconds a refused client should wait: an upload slot frees within seconds,
 # the single inference slot only after a whole check.
 RETRY_SLOT, RETRY_INFERENCE = 10, 30
+
+
+# Kept free in the temporary directory beyond the promised uploads.
+TEMPORARY_RESERVE = 16 * 1024 * 1024
+
+
+def temporary_space_mb(max_upload_mb, upload_slots=4):
+    """Temporary space for every slot holding a file of the largest size."""
+    return max_upload_mb * upload_slots + 64
+
+
+class _StorageFull(OSError):
+    pass
+
+
+class _TemporarySpace:
+    """Promise space per upload, so two uploads never count the same bytes."""
+    def __init__(self):
+        self._lock, self._promised = threading.Lock(), 0
+
+    def promise(self, size):
+        with self._lock:
+            if shutil.disk_usage(tempfile.gettempdir()).free - self._promised < size + TEMPORARY_RESERVE:
+                raise _StorageFull('temporary_storage')
+            self._promised += size
+
+    def settle(self, size):
+        """These bytes are written, or will never be."""
+        with self._lock:
+            self._promised -= size
 
 
 class _UploadTooSlow(TimeoutError):
@@ -120,6 +152,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
     feedback = FeedbackStore(feedback_db) if feedback_db is not None else None
     gate = threading.BoundedSemaphore(1)
     uploads = threading.BoundedSemaphore(upload_slots)
+    space = _TemporarySpace()
     limit = max_upload_mb * 1024 * 1024
 
     class Handler(BaseHTTPRequestHandler):
@@ -130,12 +163,31 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             self.rfile = io.BufferedReader(self._request_reader)
             self.connection.settimeout(30)
 
-        def failed(self, status, stage, exc, answer):
+        def failed(self, status, stage, exc, answer, **options):
             if isinstance(exc, ConnectionError) and stage != 'inference':
                 self.close_connection = True  # the client left; not a service failure
                 return
             log_failure(status, stage, exc, self.started)
-            self.respond(status, answer)
+            self.respond(status, answer, **options)
+
+        def storage_full(self, exc):
+            self.failed(503, 'storage', exc, {"error": "temporary_storage_full", "status": "not_checked"},
+                        retry_after=RETRY_INFERENCE)
+            self.discard_body()
+
+        def discard_body(self, seconds=2):
+            """Closing on unread data resets the connection, and the sender
+            never sees the answer. Read on briefly, keep nothing, then close."""
+            self.close_connection = True
+            deadline = time.monotonic() + seconds
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+                while (left := deadline - time.monotonic()) > 0:
+                    self.connection.settimeout(left)
+                    if not self.rfile.read1(65536):
+                        return
+            except OSError:
+                pass
 
         def handle_one_request(self):
             self._request_reader.deadline = time.monotonic() + header_timeout
@@ -378,9 +430,15 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                 return
             if not uploads.acquire(blocking=False):
                 self.respond(429, {"error": "upload_slots_busy"})
-                self.close_connection = True
+                self.discard_body()
                 return
-            inference_acquired, stage = False, 'upload'
+            try:
+                space.promise(length)
+            except OSError as exc:
+                uploads.release()
+                self.storage_full(exc)
+                return
+            inference_acquired, stage, unwritten = False, 'upload', length
             try:
                 with tempfile.TemporaryDirectory(prefix="ariadne-upload-") as directory:
                     path = Path(directory) / ("upload." + ext)
@@ -400,6 +458,8 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                             file.write(chunk)
                             digest.update(chunk)
                             remaining -= len(chunk)
+                            unwritten -= len(chunk)
+                            space.settle(len(chunk))
                             if remaining:
                                 minimum.add(len(chunk))
                     # Slow senders consume a bounded upload slot, never the
@@ -462,8 +522,12 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             except (UnsupportedMedia, _IncompleteUpload):
                 self.respond(422, {"error": "verification_failed", "status": "not_checked"})
             except Exception as exc:
-                self.failed(503, stage, exc, {"error": "verifier_internal_error", "status": "not_checked"})
+                if stage == 'upload' and getattr(exc, 'errno', None) in (errno.ENOSPC, errno.EDQUOT):
+                    self.storage_full(exc)
+                else:
+                    self.failed(503, stage, exc, {"error": "verifier_internal_error", "status": "not_checked"})
             finally:
+                space.settle(unwritten)
                 if inference_acquired:
                     gate.release()
                 uploads.release()
@@ -504,6 +568,10 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
     server.configuration_warnings = ([] if sources else [
         'No reviewed public sources configured: provider/system provenance fields are withheld. '
         'Configure --public-sources and issuer trust before relying on public provenance disclosure.'])
+    needed, total = temporary_space_mb(max_upload_mb, upload_slots), shutil.disk_usage(tempfile.gettempdir()).total >> 20
+    if total < needed:
+        server.configuration_warnings.append(f'Temporary storage holds {total} MiB; {upload_slots} uploads of '
+            f'{max_upload_mb} MiB need {needed} MiB. Uploads that do not fit are answered with 503 temporary_storage_full.')
     from ariadne_mark.verification.scope import runtime_warnings
     server.configuration_warnings.extend(w['message'] for w in runtime_warnings(getattr(sdk, 'verification_scope', 'all')))
     return server

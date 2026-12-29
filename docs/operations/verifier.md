@@ -61,6 +61,12 @@ with `Retry-After`; an internal failure is 503 and a deadline 504, both
 are not successful negatives. Do not promise throughput from a single positive
 scan. Configure and validate capacity for the actual deployment.
 
+The verifier needs temporary space for four uploads of the largest allowed size
+plus 64 MiB. `kit init` and `kit render` derive the `/tmp` size and the memory
+limit from `max_upload_mb` (128 MiB: 576 MiB and 3,136 MiB; 512 MiB: 2,112 MiB
+and 4,672 MiB). An upload that does not fit gets 503 `temporary_storage_full`
+with `Retry-After` before its body is read.
+
 Mount the registry directory read-only in the verifier and writable only to the
 exporter. The reference writer uses rollback journaling; never use `immutable=1`
 on a live database. A separate WAL configuration requires sidecars or a managed
