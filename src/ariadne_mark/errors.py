@@ -21,6 +21,17 @@ class VerificationTimeout(AriadneError):
     """A bounded verification job did not finish; never a negative verdict."""
 
 
+class WorkerFailure(AriadneError):
+    """The verification worker failed, not the file it was checking.
+
+    Carries only what an operator log may hold: a stage, an exception class
+    name and the exit status. Never a message, a path or worker output.
+    """
+    def __init__(self, message, *, stage, error='unknown', worker_exit=None):
+        self.stage, self.error, self.worker_exit = stage, error, worker_exit
+        super().__init__(f'{message} ({stage}: {error}' + (f', exit {worker_exit})' if worker_exit is not None else ')'))
+
+
 class C2paRuntimeMismatch(AriadneError):
     """The installed/loaded C2PA pair is not the qualified runtime."""
     def __init__(self, report):

@@ -41,6 +41,7 @@ def main():
         if set(config) != {'threads', 'registry', 'trust_anchors', 'tsa_trust_anchors', 'verification_schemes'}:
             raise ValueError('worker_config')
         from pathlib import Path
+        from ariadne_mark.errors import UnsupportedMedia
         from ariadne_mark.pipeline import SDK
         from ariadne_mark.registry import Registry
         from ariadne_mark.watermark import LazyWatermarker
@@ -61,9 +62,12 @@ def main():
             try:
                 report = sdk.verify(Path(command['path']))
                 send_message(channel, {'id': command['id'], 'report': report})
-            except Exception:
+            except UnsupportedMedia:
+                send_message(channel, {'id': command['id'], 'error': 'unsupported_media'})
+            except Exception as exc:
                 # No file paths, metadata values or exception messages cross IPC.
-                send_message(channel, {'id': command['id'], 'error': 'verification_failed'})
+                send_message(channel, {'id': command['id'], 'error': 'verification_failed',
+                                       'error_class': type(exc).__name__})
     except EOFError:
         pass
     except Exception as exc:

@@ -10,7 +10,9 @@ import threading
 import time
 import socket
 from urllib.parse import parse_qs, urlsplit, unquote
-from ariadne_mark.errors import VerificationTimeout
+from datetime import datetime, timezone
+import sys
+from ariadne_mark.errors import UnsupportedMedia, VerificationTimeout
 
 from importlib.resources import files
 from ariadne_mark.public_verifier import public_report, public_record, load_public_sources, FeedbackStore
@@ -34,6 +36,23 @@ RETRY_SLOT, RETRY_INFERENCE = 10, 30
 
 class _UploadTooSlow(TimeoutError):
     pass
+
+
+class _IncompleteUpload(ValueError):
+    pass
+
+
+def log_failure(status, stage, exc, started):
+    """One operator log line: where the service failed, how and after how long.
+
+    Deliberately no message, path, file name, address or other request data.
+    """
+    row = {'kind': 'verifier_failure', 'at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+           'status': status, 'stage': getattr(exc, 'stage', stage),
+           'error': getattr(exc, 'error', None) or type(exc).__name__, 'seconds': round(time.monotonic() - started, 3)}
+    if getattr(exc, 'worker_exit', None) is not None:
+        row['worker_exit'] = exc.worker_exit
+    print(json.dumps(row), file=sys.stderr, flush=True)
 
 
 class _MinimumRate:
@@ -111,6 +130,13 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             self.rfile = io.BufferedReader(self._request_reader)
             self.connection.settimeout(30)
 
+        def failed(self, status, stage, exc, answer):
+            if isinstance(exc, ConnectionError) and stage != 'inference':
+                self.close_connection = True  # the client left; not a service failure
+                return
+            log_failure(status, stage, exc, self.started)
+            self.respond(status, answer)
+
         def handle_one_request(self):
             self._request_reader.deadline = time.monotonic() + header_timeout
             return super().handle_one_request()
@@ -119,6 +145,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             result = super().parse_request()
             self._request_reader.deadline = None
             self.connection.settimeout(30)
+            self.started = time.monotonic()
             return result
 
         def log_message(self, format, *args):
@@ -173,8 +200,8 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                             self.respond(404, {'error': 'manifest_not_found'})
                         else:
                             self.respond(200, bundle['bytes'], 'application/c2pa')
-                    except Exception:
-                        self.respond(503, {'error': 'manifest_store_unavailable'})
+                    except Exception as exc:
+                        self.failed(503, 'registry', exc, {'error': 'manifest_store_unavailable'})
             elif url.path == "/report-key":
                 if report_signer is None:
                     self.respond(404, {"error": "report_signing_not_configured"})
@@ -212,8 +239,8 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                         self.respond(200, {"status": "found", "token": token, "record": record,
                             "binding": "registry_entry_not_authentication_of_a_copy",
                             "public_output": {"policy": "reviewed_system_fields_only", "redacted_fields": redacted}})
-                except Exception:
-                    self.respond(503, {"status": "not_checked", "error": "registry_unavailable"})
+                except Exception as exc:
+                    self.failed(503, 'registry', exc, {"status": "not_checked", "error": "registry_unavailable"})
             else:
                 self.respond(404, {"error": "not_found"})
 
@@ -227,8 +254,8 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                 bundle = registry.get_manifest(token=token, public_only=True) if registry else None
                 matches = [{'manifestId': bundle['id']}] if bundle and bundle['algorithm'] == algorithm else []
                 self.respond(200, {'matches': matches})
-            except Exception:
-                self.respond(503, {'error': 'manifest_store_unavailable'})
+            except Exception as exc:
+                self.failed(503, 'registry', exc, {'error': 'manifest_store_unavailable'})
 
         def receive_binding_query(self, url):
             acquired = False
@@ -299,8 +326,8 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             except (TimeoutError, socket.timeout):
                 self.close_connection = True
                 self.respond(408, {"error": "feedback_timeout"})
-            except Exception:
-                self.respond(503, {"error": "feedback_unavailable"})
+            except Exception as exc:
+                self.failed(503, 'feedback', exc, {"error": "feedback_unavailable"})
             finally:
                 if acquired:
                     uploads.release()
@@ -353,7 +380,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                 self.respond(429, {"error": "upload_slots_busy"})
                 self.close_connection = True
                 return
-            inference_acquired = False
+            inference_acquired, stage = False, 'upload'
             try:
                 with tempfile.TemporaryDirectory(prefix="ariadne-upload-") as directory:
                     path = Path(directory) / ("upload." + ext)
@@ -369,7 +396,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                             self.connection.settimeout(min(5, left))
                             chunk = self.rfile.read1(min(65536, remaining))
                             if not chunk:
-                                raise ValueError("incomplete_upload")
+                                raise _IncompleteUpload("incomplete_upload")
                             file.write(chunk)
                             digest.update(chunk)
                             remaining -= len(chunk)
@@ -381,7 +408,9 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     if not inference_acquired:
                         self.respond(429, {"error": "verifier_busy"}, retry_after=RETRY_INFERENCE)
                         return
+                    stage = 'inference'
                     report = sdk.verify(path)
+                stage = 'report'
                 # Temporary files are deleted before the response is returned.
                 if content_query:
                     from ariadne_mark.softbinding import observed_algorithms
@@ -422,13 +451,18 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             except _UploadTooSlow:
                 self.close_connection = True
                 self.respond(408, {"error": "upload_too_slow", "status": "not_checked"})
-            except (TimeoutError, socket.timeout):
+            except TimeoutError as exc:
                 self.close_connection = True
-                self.respond(408, {"error": "upload_timeout", "status": "not_checked"})
-            except VerificationTimeout:
-                self.respond(504, {"error": "verification_timeout", "status": "not_checked"})
-            except Exception:
+                if stage != 'upload':  # a timeout inside the service, not a slow sender
+                    self.failed(503, stage, exc, {"error": "verifier_internal_error", "status": "not_checked"})
+                else:
+                    self.respond(408, {"error": "upload_timeout", "status": "not_checked"})
+            except VerificationTimeout as exc:
+                self.failed(504, stage, exc, {"error": "verification_timeout", "status": "not_checked"})
+            except (UnsupportedMedia, _IncompleteUpload):
                 self.respond(422, {"error": "verification_failed", "status": "not_checked"})
+            except Exception as exc:
+                self.failed(503, stage, exc, {"error": "verifier_internal_error", "status": "not_checked"})
             finally:
                 if inference_acquired:
                     gate.release()

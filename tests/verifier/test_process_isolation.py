@@ -80,6 +80,14 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(self.verifier.verify(self.path / 'good')['label'], 'Fixture checked')
         self.assertEqual(self.verifier._process.pid, pid)
 
+    def test_a_worker_that_cannot_start_is_named(self):
+        from ariadne_mark.errors import WorkerFailure
+        verifier = IsolatedVerifier(timeout=1, _command=[str(self.path / 'missing')])
+        self.addCleanup(verifier.close)
+        with self.assertRaises(WorkerFailure) as raised: verifier.verify(self.path / 'good')
+        self.assertEqual((raised.exception.stage, raised.exception.error), ('worker_start', 'FileNotFoundError'))
+        self.assertNotIn('missing', str(raised.exception))
+
     def test_an_answer_to_another_request_still_kills_the_worker(self):
         self.verifier.verify(self.path / 'good')
         pid = self.verifier._process.pid

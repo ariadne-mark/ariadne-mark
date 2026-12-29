@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Verifier: one address can hold at most two of the four upload slots, an upload below 32 KiB/s after its first five seconds is ended with 408 `upload_too_slow`, and every 429 carries `Retry-After`. Existing kits need the new `kit-proxy.conf` and a rendered `nginx.conf`.
+- Verifier: internal failures answer 503 `verifier_internal_error` instead of 422, and each one writes a JSON log line with stage, exception class and duration. 422 is left for unsupported or incomplete files. The kit edge logs its 5xx answers. No log holds request data, file names or addresses.
 - Isolated verifier: a failure that the worker handled and reported no longer kills the worker and its loaded models. Timeouts, a broken channel and an answer to another request still do.
 - Video search reports `coverage_limit`: the video duration, the part that was examined and the part that the frame limit can cover. The verdict rule is unchanged.
 - Video worker: join the pipe chunks of a frame once. A 1080p frame was copied 64 times before decoding. Logits and IDs are unchanged.

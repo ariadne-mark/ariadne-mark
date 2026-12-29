@@ -40,7 +40,7 @@ curl --fail-with-body --max-time 330 \
   'http://127.0.0.1:8080/verify?format=mp4'
 ```
 
-The response is HTTP200 for a completed inspection request, not necessarily a recovered mark. Read `c2pa.status`, `watermark.status`, `watermark.search` and `public_output`. Request errors use408/413/415/422/429/504; incomplete inspection is not an absence result. [OpenAPI](../../src/ariadne_mark/verifier_assets/openapi.json) is also served at `/openapi.json`.
+The response is HTTP200 for a completed inspection request, not necessarily a recovered mark. Read `c2pa.status`, `watermark.status`, `watermark.search` and `public_output`. Request errors use 408/413/415/422/429, service failures 503/504; incomplete inspection is not an absence result. [OpenAPI](../../src/ariadne_mark/verifier_assets/openapi.json) is also served at `/openapi.json`.
 
 | Result | Meaning |
 |---|---|

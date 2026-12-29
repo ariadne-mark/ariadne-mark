@@ -85,7 +85,7 @@ $('verify-form').addEventListener('submit', async event => {
     const response = await fetch('/verify?format=' + ext, {method: 'POST', body: file, headers: {'Content-Type': 'application/octet-stream'}, signal: active.signal});
     const report = await response.json();
     if (!response.ok) {
-      const errors = {429: 'The verifier is busy. Please try again shortly.', 408: 'The upload timed out. Try a smaller file or a faster connection.', 413: 'The upload exceeds this verifier’s limit.', 415: 'This format is not supported.', 422: 'The file could not be checked. It may be unsupported or the verification engine may be unavailable.', 504: 'The verification deadline was reached. No origin result was established; the worker was stopped.'};
+      const errors = {429: 'The verifier is busy. Please try again shortly.', 408: 'The upload timed out. Try a smaller file or a faster connection.', 413: 'The upload exceeds this verifier’s limit.', 415: 'This format is not supported.', 422: 'The file could not be checked. It may be unsupported or incomplete.', 503: 'The verifier had an internal failure. No result was established for this file. Please try again later.', 504: 'The verification deadline was reached. No origin result was established; the worker was stopped.'};
       $('progress').textContent = errors[response.status] || 'The request could not be completed.';
       return;
     }

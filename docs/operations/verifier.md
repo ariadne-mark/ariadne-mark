@@ -36,6 +36,13 @@ public key and submitted asset. Signed negatives/incomplete results remain
 negative/incomplete. Full manifest publication is off by default and needs
 explicit per-record review/opt-in; see [recovery API](c2pa-recovery.md).
 
+Each internal failure writes one JSON line to stderr: time, HTTP status, stage
+(`upload`, `inference`, `worker_start`, `worker_channel`, `worker`, `report`,
+`registry` or `feedback`), exception class, duration and the worker's exit status
+when it ended by itself (`-9` usually means the memory limit). The kit edge logs
+its 5xx answers with time, status and duration. Neither log holds addresses,
+file names, IDs, URLs or exception messages. Read both with `docker compose logs`.
+
 Uploads are temporary and removed on success/failure. Anonymous feedback stores
 fixed aggregate counters. Operator proxy/host logging, retention, disclosure
 and useful feedback review remain separate responsibilities. The service is
@@ -49,7 +56,8 @@ updated config. The verifier has four upload slots, one inference slot and no
 queue. The kit edge lets one address hold two upload slots. An upload must keep
 at least 32 KiB/s after its first five seconds, or it ends with 408
 `upload_too_slow` about ten seconds after it started. Busy requests return 429
-with `Retry-After`; unsupported content and exhausted scans
+with `Retry-After`; an internal failure is 503 and a deadline 504, both
+`not_checked`. Unsupported content and exhausted scans
 are not successful negatives. Do not promise throughput from a single positive
 scan. Configure and validate capacity for the actual deployment.
 

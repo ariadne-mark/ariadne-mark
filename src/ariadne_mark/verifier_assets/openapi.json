@@ -61,7 +61,10 @@
             "description": "Unsupported extension"
           },
           "422": {
-            "description": "Unsupported content or operational verification failure; not_checked"
+            "description": "Unsupported or incomplete file; not_checked"
+          },
+          "503": {
+            "description": "Internal verifier failure; not_checked, never a statement about the file"
           },
           "429": {
             "description": "Upload or inference capacity busy",
