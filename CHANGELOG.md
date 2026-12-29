@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Video worker: join the pipe chunks of a frame once. A 1080p frame was copied 64 times before decoding. Logits and IDs are unchanged.
+
 ## 0.7.3b2 (security candidate)
 
 - Updated the qualified Linux/Python 3.12 wheel to PyAV 19.0.2 with FFmpeg 9.0.2. The Python 3.11 media extras resolve to PyAV 18.1.0.

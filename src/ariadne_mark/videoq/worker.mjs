@@ -14,10 +14,11 @@ const wm=await Watermarker.create({variant:'Q',models:{encoder:readFileSync(join
 const dl=new DataLayer();
 function unpack(d){if(!d||!d.valid||d.schema!=='BCH_5')return null;let id=0n;for(const bit of d.data)id=(id<<1n)|BigInt(bit);return (id>>48n)===0x14dn?id.toString(16).padStart(16,'0'):null;}
 function packet(logits){return unpack(canonicalPacket(dl,Uint8Array.from(logits,x=>x>0?1:0)));}
-let carry=Buffer.alloc(0),eof=false,waiting;
-process.stdin.on('data',b=>{carry=Buffer.concat([carry,b]);waiting?.();waiting=null;});
+// Chunks are joined once per request: re-joining on every 64 KiB pipe chunk copied a 1080p frame dozens of times.
+let chunks=[],have=0,eof=false,waiting;
+process.stdin.on('data',b=>{chunks.push(b);have+=b.length;waiting?.();waiting=null;});
 process.stdin.on('end',()=>{eof=true;waiting?.();waiting=null;});
-async function read(n){while(carry.length<n){if(eof){if(carry.length===0)return null;throw Error('truncated input');}await new Promise(r=>waiting=r);}const b=carry.subarray(0,n);carry=carry.subarray(n);return b;}
+async function read(n){while(have<n){if(eof){if(have===0)return null;throw Error('truncated input');}await new Promise(r=>waiting=r);}if(n===0)return Buffer.alloc(0);const all=chunks.length===1?chunks[0]:Buffer.concat(chunks,have);have-=n;chunks=have?[all.subarray(n)]:[];return all.subarray(0,n);}
 async function send(data,body=Buffer.alloc(0)){const json=Buffer.from(JSON.stringify({...data,n:body.length}));const head=Buffer.alloc(4);head.writeUInt32BE(json.length);for(const b of [head,json,body])if(!process.stdout.write(b))await new Promise(r=>process.stdout.once('drain',r));}
 // Cheap frame difference against the frame that produced the cached residual.
 // This is a content-refresh policy, not an accuracy or legal threshold.
