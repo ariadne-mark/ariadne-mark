@@ -3,7 +3,10 @@ from contextlib import closing, contextmanager
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sqlite3
+import tempfile
+import threading
 from ariadne_mark.provenance import ProvenanceRecord
 from ariadne_mark.watermark import valid_token
 
@@ -12,6 +15,7 @@ class Registry:
     def __init__(self, path: Path, *, read_only=False):
         self.path = Path(path).resolve()
         self.read_only = read_only
+        self._lock, self._copy = threading.Lock(), None
         if read_only:
             with self.connect() as db:
                 db.execute("SELECT token FROM assets LIMIT 0")
@@ -24,12 +28,52 @@ class Registry:
     @contextmanager
     def connect(self):
         # sqlite3's transaction context does not close a connection by itself.
-        mode = '?mode=ro' if self.read_only else '?mode=rwc'
-        with closing(sqlite3.connect(self.path.as_uri() + mode, uri=True, timeout=30)) as db:
+        with closing(self._reader() if self.read_only else self._open(self.path, 'rwc')) as db:
             db.execute('PRAGMA foreign_keys=ON')
             db.execute('PRAGMA query_only=ON' if self.read_only else 'PRAGMA synchronous=FULL')
             with db:
                 yield db
+
+    @staticmethod
+    def _open(path, mode):
+        return sqlite3.connect(path.as_uri() + '?mode=' + mode, uri=True, timeout=30)
+
+    def _reader(self):
+        db = self._open(self.path, 'ro')
+        try:
+            db.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()
+            return db
+        except sqlite3.OperationalError as exc:
+            db.close()
+            # A writer was killed during its commit. SQLite must roll its
+            # journal back first, and a read-only reader is not allowed to.
+            if exc.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
+                raise
+            return self._open(self._rolled_back_copy(), 'ro')
+
+    def _rolled_back_copy(self):
+        """Roll back in a private copy until the next writer repairs the file.
+
+        The original is never changed. A copy taken while a writer was active
+        is discarded: both files must be the same before and after copying.
+        """
+        files = self.path, self.path.with_name(self.path.name + '-journal')
+
+        def state():
+            return [(s.st_ino, s.st_size, s.st_mtime_ns) for s in map(Path.stat, files)]
+        with self._lock:
+            before = state()
+            if self._copy is None or self._copy[0] != before:
+                folder = tempfile.TemporaryDirectory(prefix='ariadne-registry-')
+                for file in files:
+                    shutil.copyfile(file, Path(folder.name) / file.name)
+                if state() != before:
+                    raise sqlite3.OperationalError('Registry changed while it was read; try again')
+                copy = Path(folder.name) / self.path.name
+                with closing(self._open(copy, 'rw')) as db:
+                    db.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()
+                self._copy = before, copy, folder
+            return self._copy[1]
 
     def contains(self, token):
         with self.connect() as db:
