@@ -46,7 +46,10 @@ single-operator, not a multi-tenant storage isolation product.
 Standalone application/export ceiling: 512 MiB. Generated kit TLS edge default:
 128 MiB; configure a larger or narrower product scope consistently and render
 updated config. The verifier has four upload slots, one inference slot and no
-queue. Busy requests can return 429; unsupported content and exhausted scans
+queue. The kit edge lets one address hold two upload slots. An upload must keep
+at least 32 KiB/s after its first five seconds, or it ends with 408
+`upload_too_slow` about ten seconds after it started. Busy requests return 429
+with `Retry-After`; unsupported content and exhausted scans
 are not successful negatives. Do not promise throughput from a single positive
 scan. Configure and validate capacity for the actual deployment.
 

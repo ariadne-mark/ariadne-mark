@@ -124,6 +124,11 @@ only. Its values must match the product configuration. Do not put user IDs,
 prompts or contact details in provenance. After changing URLs, upload size or
 timeout, run `ariadne kit render DIRECTORY`, then recreate the affected services.
 
+`kit init` copies the edge and Compose files into the kit, so an SDK upgrade does
+not change them. To take over new edge limits in an existing kit, run
+`ariadne kit render DIRECTORY` with the new SDK first, then replace
+`kit-proxy.conf` with the copy from a newly initialized kit and recreate the edge.
+
 The public verifier returns the reviewed fields, separate signature/issuer
 trust/asset-binding states and a signed JWS receipt. Independently pin
 config/report.pub; downloading a key from a response does not authenticate it.

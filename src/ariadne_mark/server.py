@@ -27,6 +27,36 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
 
 
 
+# Seconds a refused client should wait: an upload slot frees within seconds,
+# the single inference slot only after a whole check.
+RETRY_SLOT, RETRY_INFERENCE = 10, 30
+
+
+class _UploadTooSlow(TimeoutError):
+    pass
+
+
+class _MinimumRate:
+    """Require ``rate`` bytes/s in every window that follows the grace period.
+
+    Windows, not an average: a fast first megabyte must not pay for a trickle
+    that holds an upload slot until the total deadline.
+    """
+    def __init__(self, rate, grace, window):
+        self.rate, self.window = rate, window
+        self.started, self.received = None, 0
+        self.check_at = time.monotonic() + grace
+
+    def add(self, size):
+        self.received += size
+        now = time.monotonic()
+        if now < self.check_at:
+            return
+        if self.started is not None and self.received < self.rate * (now - self.started):
+            raise _UploadTooSlow('upload_rate')
+        self.started, self.received, self.check_at = now, 0, now + self.window
+
+
 class _DeadlineReader(io.RawIOBase):
     """Apply one total deadline across every socket read of request headers."""
     def __init__(self, connection):
@@ -48,13 +78,16 @@ class _DeadlineReader(io.RawIOBase):
 
 def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback_url=None,
                 upload_timeout=120, upload_slots=4, production=False, header_timeout=10,
-                public_sources=None, feedback_db=None, report_signer=None, public_manifests=False):
+                public_sources=None, feedback_db=None, report_signer=None, public_manifests=False,
+                min_upload_rate=32 * 1024, rate_grace=5, rate_window=5):
     if not 1 <= max_upload_mb <= 512:
         raise ValueError("max_upload_mb must be between 1 and 512")
     if feedback_url and urlsplit(feedback_url).scheme not in {"https", "http"}:
         raise ValueError("feedback URL must use HTTPS or HTTP")
     if not 0 < upload_timeout <= 3600 or not 1 <= upload_slots <= 16 or not 0 < header_timeout <= 30:
         raise ValueError("Invalid upload deadline or slots")
+    if min_upload_rate < 0 or rate_grace < 0 or rate_window <= 0:
+        raise ValueError("Invalid minimum upload rate")
     if production:
         if not getattr(sdk, "trust_anchors", None):
             raise ValueError("Production verification requires configured trust anchors")
@@ -91,12 +124,14 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
         def log_message(self, format, *args):
             pass  # No IPs, filenames or upload content in default logs.
 
-        def respond(self, status, data, content_type="application/json"):
+        def respond(self, status, data, content_type="application/json", *, retry_after=None):
             payload = json.dumps(data).encode() if content_type == "application/json" else data
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
+            if status == 429 or retry_after is not None:
+                self.send_header("Retry-After", str(retry_after or RETRY_SLOT))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -326,6 +361,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     with path.open("wb") as file:
                         remaining = length
                         deadline = time.monotonic() + upload_timeout
+                        minimum = _MinimumRate(min_upload_rate, rate_grace, rate_window)
                         while remaining:
                             left = deadline - time.monotonic()
                             if left <= 0:
@@ -337,11 +373,13 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                             file.write(chunk)
                             digest.update(chunk)
                             remaining -= len(chunk)
+                            if remaining:
+                                minimum.add(len(chunk))
                     # Slow senders consume a bounded upload slot, never the
                     # model's only inference slot.
                     inference_acquired = gate.acquire(blocking=False)
                     if not inference_acquired:
-                        self.respond(429, {"error": "verifier_busy"})
+                        self.respond(429, {"error": "verifier_busy"}, retry_after=RETRY_INFERENCE)
                         return
                     report = sdk.verify(path)
                 # Temporary files are deleted before the response is returned.
@@ -381,6 +419,9 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     result['signed_report'] = report_signer.sign(result, sha256=digest.hexdigest(),
                         size_bytes=length, media_type=media_type)
                 self.respond(200, result)
+            except _UploadTooSlow:
+                self.close_connection = True
+                self.respond(408, {"error": "upload_too_slow", "status": "not_checked"})
             except (TimeoutError, socket.timeout):
                 self.close_connection = True
                 self.respond(408, {"error": "upload_timeout", "status": "not_checked"})

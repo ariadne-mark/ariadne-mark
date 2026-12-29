@@ -52,7 +52,7 @@
             "description": "Report (schema_version 2); inspect c2pa/watermark status separately. watermark.status multiple_ids lists every recovered ID in watermark.ids with its basis and observed positions; watermark.evidence_scope states what was examined. public_output lists redactions"
           },
           "408": {
-            "description": "Upload timed out; not_checked"
+            "description": "Upload timed out or stayed below the minimum rate (upload_too_slow); not_checked"
           },
           "413": {
             "description": "Invalid or excessive upload length"
@@ -64,7 +64,15 @@
             "description": "Unsupported content or operational verification failure; not_checked"
           },
           "429": {
-            "description": "Upload or inference capacity busy"
+            "description": "Upload or inference capacity busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next attempt",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "504": {
             "description": "Whole-job verification deadline exceeded; worker/children terminated; not_checked, never a negative"
