@@ -326,11 +326,14 @@ class VideoWatermarker:
         with self._lock:
             image = image.convert('RGBA')
             h, _ = self._request({'op': 'decode', 'width': image.width, 'height': image.height}, image.tobytes())
+            self.last_corrected_bits = h.get('corrected_bits')
             return h['token'], h['logits']
 
     def aggregate_logits(self, logits):
         with self._lock:
-            return self._request({'op': 'aggregate', 'logits': logits})[0].get('token')
+            h = self._request({'op': 'aggregate', 'logits': logits})[0]
+            self.last_corrected_bits = h.get('corrected_bits')
+            return h.get('token')
 
     def scan_video(self, path, *, max_frames=2000, max_seconds=120, max_hypotheses=512, extra_periods=(), regions=True):
         from ariadne_mark.video.detection import scan_video

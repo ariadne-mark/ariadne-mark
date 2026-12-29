@@ -131,7 +131,7 @@ def _scan_regions(frames, marker, regions, *, max_passes, deadline):
                 raise ValueError("Invalid decoder logits")
             passes += 1
             if token:
-                reads[name].append({**row, "token": token, "region": name})
+                reads[name].append({**row, "token": token, "region": name, **_corrected(marker, token)})
                 if sum(r["token"] == token for r in reads[name]) >= 2:
                     reason = "two_concordant_ids_in_region"
                     break
@@ -143,6 +143,12 @@ def _scan_regions(frames, marker, regions, *, max_passes, deadline):
         confirmed = [r for rows in reads.values() for r in rows]  # a conflict keeps every read as evidence
     return confirmed, seen, {"regions": [{"name": name, "box": list(box), "reads_with_id": len(reads[name])} for name, box in regions],
                              "passes": passes, "complete": reason is None, "reason": reason, "observed_ids": seen}
+
+
+def _corrected(marker, token):
+    """How many code bits the last accepted read needed; reported, never used in the verdict."""
+    bits = getattr(marker, "last_corrected_bits", None) if token else None
+    return {} if bits is None else {"corrected_bits": bits}
 
 
 def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses=512, extra_periods=(), regions=True):
@@ -183,7 +189,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
                 sizes.add(image.size)
             if len(values) != 100 or not all(math.isfinite(x) for x in values):
                 raise ValueError("Invalid decoder logits")
-            row = {"time": timestamp, "token": token}
+            row = {"time": timestamp, "token": token, **_corrected(marker, token)}
             identity = frame_identity(frame)
             if identity:
                 row["frame"] = identity
@@ -215,7 +221,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
                 break
             period, phase, indices = group
             token = marker.aggregate_logits([logits[i] for i in indices])
-            attempts.append({"period_s": period, "phase_s": phase, "samples": len(indices), "token": token})
+            attempts.append({"period_s": period, "phase_s": phase, "samples": len(indices), "token": token, **_corrected(marker, token)})
             if token:
                 aggregate_candidates.add(token)
                 candidates.add(token)

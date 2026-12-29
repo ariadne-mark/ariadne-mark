@@ -77,6 +77,22 @@ class BlindSearchTests(unittest.TestCase):
         self.assertEqual(result['search']['selection'], 'sequential_from_start')
         self.assertEqual(result['search']['time_range_s'], [0.0, 2 / 24])
 
+    def test_corrected_bits_are_reported_and_do_not_change_the_verdict(self):
+        plain, _ = self.run_scan([None, A] + [None] * 8, [A])
+        with patch('ariadne_mark.video.detection._corrected', side_effect=lambda marker, token: {'corrected_bits': 4} if token else {}):
+            result, _ = self.run_scan([None, A] + [None] * 8, [A])
+        self.assertEqual([row.get('corrected_bits') for row in result['samples'][:3]], [None, 4, None])
+        self.assertEqual(result['search']['aggregate_attempts'][0]['corrected_bits'], 4)
+        self.assertEqual((result['status'], result['token']), (plain['status'], plain['token']))
+        self.assertNotIn('corrected_bits', plain['samples'][1])  # a decoder without the count reports nothing
+
+    def test_corrected_bits_come_from_the_read_that_gave_the_id(self):
+        from ariadne_mark.video.detection import _corrected
+        marker = types.SimpleNamespace(last_corrected_bits=0)
+        self.assertEqual(_corrected(marker, A), {'corrected_bits': 0})
+        self.assertEqual(_corrected(marker, None), {})
+        self.assertEqual(_corrected(object(), A), {})
+
     def test_budgets_cannot_turn_a_partial_search_into_absence(self):
         result, calls = self.run_scan([None] * 20, max_frames=5)
         self.assertEqual(len(calls), 5)

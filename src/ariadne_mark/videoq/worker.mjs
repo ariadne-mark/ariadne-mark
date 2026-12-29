@@ -13,7 +13,8 @@ const runtime={async createSession(bytes){const s=await inner.createSession(byte
 const wm=await Watermarker.create({variant:'Q',models:{encoder:readFileSync(join(modelDir,'encoder_Q.onnx')),decoder:readFileSync(join(modelDir,'decoder_Q.onnx'))},runtime});
 const dl=new DataLayer();
 function unpack(d){if(!d||!d.valid||d.schema!=='BCH_5')return null;let id=0n;for(const bit of d.data)id=(id<<1n)|BigInt(bit);return (id>>48n)===0x14dn?id.toString(16).padStart(16,'0'):null;}
-function packet(logits){return unpack(canonicalPacket(dl,Uint8Array.from(logits,x=>x>0?1:0)));}
+// The corrected-bit count is evidence for the report; it never changes the token.
+function packet(logits){const d=canonicalPacket(dl,Uint8Array.from(logits,x=>x>0?1:0)),token=unpack(d);return {token,corrected_bits:token?d.corrected:null};}
 // Chunks are joined once per request: re-joining on every 64 KiB pipe chunk copied a 1080p frame dozens of times.
 let chunks=[],have=0,eof=false,waiting;
 process.stdin.on('data',b=>{chunks.push(b);have+=b.length;waiting?.();waiting=null;});
@@ -42,7 +43,7 @@ while(true){const size=await read(4);if(!size)break;const len=size.readUInt32BE(
   }else if(c.op==='encode'||c.op==='decode'){
    if(!Number.isInteger(c.width)||!Number.isInteger(c.height)||Math.min(c.width,c.height)<256||Math.max(c.width,c.height)>4096||body.length!==c.width*c.height*4)throw Error('invalid frame dimensions');
    const f={width:c.width,height:c.height,data:new Uint8ClampedArray(body)};
-   if(c.op==='decode'){const logits=await wm.decodeFrame(f);await send({token:packet(logits),logits:Array.from(logits)});continue;}
+   if(c.op==='decode'){const logits=await wm.decodeFrame(f);await send({...packet(logits),logits:Array.from(logits)});continue;}
    if(!state)throw Error('begin required');
    const fingerprint=state.profile==='fast'?signature(f):null;
    const motion=state.profile==='fast'&&state.anchor&&moved(state.anchor,fingerprint);
@@ -51,7 +52,7 @@ while(true){const size=await read(4);if(!size)break;const len=size.readUInt32BE(
   }else if(c.op==='aggregate'){
    if(!Array.isArray(c.logits)||c.logits.length>20)throw Error('invalid samples');const totals=new Float32Array(100);
    for(const row of c.logits){if(row.length!==100||!row.every(Number.isFinite))throw Error('invalid logits');for(let i=0;i<100;i++)totals[i]+=row[i];}
-   const d=canonicalPacket(dl,Uint8Array.from(totals,x=>x>0?1:0));await send({token:unpack(d)});
+   await send(packet(totals));
   }else if(c.op==='end'){
    await reset();const stats=state?{frames:state.frames,inference_calls:calls-state.startCalls,inference_s:(inferenceMs-state.startMs)/1000,profile:state.profile,motion_refreshes:state.motionRefreshes,anchor_rmse_lsb:.5,max_cache_frames:24}:{};state=null;await send(stats);
   }else throw Error('unknown operation');
