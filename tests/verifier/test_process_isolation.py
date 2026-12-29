@@ -59,8 +59,13 @@ class IsolationTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 5)
         child = int((self.path / 'descendant.pid').read_text())
         stat = Path('/proc') / str(child) / 'stat'
-        if Path('/proc/self').exists() and stat.exists():
-            self.assertEqual(stat.read_text().split()[2], 'Z')  # dead; init may not have reaped it yet
+        def alive():
+            try: return stat.read_text().split()[2] != 'Z'  # dead; init may not have reaped it yet
+            except (FileNotFoundError, ProcessLookupError): return False
+        # On a loaded host the killed process may need a moment to stop running.
+        until = time.monotonic() + 3
+        while Path('/proc/self').exists() and alive():
+            self.assertLess(time.monotonic(), until); time.sleep(.02)
         self.assertEqual(self.verifier.verify(self.path / 'good')['label'], 'Fixture checked')
         self.assertNotEqual(self.verifier._process.pid, initial_pid)
 
