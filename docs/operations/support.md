@@ -33,8 +33,12 @@ The retained legacy VideoSeal encoder can fail read-back on saturated synthetic 
 ## Publication boundaries
 
 Signed outputs must be at most 512 MiB, matching the default upload verifier.
-ICC-tagged images require explicit color conversion before SDK processing;
-the SDK does not silently drop a tagged color space. The built-in visible
+ICC-tagged images require explicit color conversion before export;
+the SDK does not silently drop a tagged color space. The verifier reads more
+than the exporter accepts: it converts ICC-tagged images to sRGB, reduces video
+frames wider or taller than 1920 pixels (up to 4096) and ignores subtitle and
+data tracks. `watermark.normalization` lists each such change. The C2PA check
+always runs on the original bytes. The built-in visible
 label remains an English reference component, not a complete localization or
 accessibility solution. Credentialed inputs must use `action=altered` to retain
 their parent history; re-watermarking is not represented as creation from nothing.

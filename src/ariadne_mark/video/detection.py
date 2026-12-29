@@ -75,7 +75,7 @@ def coverage_limit(info, *, max_frames, max_seconds, examined_until):
 
 def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses=512):
     import av
-    from ariadne_mark.video import probe, validate_decoder_streams, _orient, frame_identity
+    from ariadne_mark.video import probe, validate_decoder_streams, reading_image, frame_identity
     from ariadne_mark.video.color import frame_image
     if type(max_frames) is not int or not 1 <= max_frames <= 18000:
         raise ValueError("max_frames must be1–18000")
@@ -83,7 +83,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
         raise ValueError("max_seconds must be finite and between0 and3600")
     if type(max_hypotheses) is not int or not 1 <= max_hypotheses <= 512:
         raise ValueError("max_hypotheses must be1–512")
-    info = probe(path)
+    info = probe(path, reading=True)
     start = time.monotonic()
     observations, logits, timestamps = [], [], []
     counts = Counter()
@@ -91,7 +91,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
     reason = None
     direct = None
     with av.open(str(path), format="mp4", options={"protocol_whitelist": "file", "codec_whitelist": "h264,hevc,aac", "enable_drefs": "0"}) as container:
-        validate_decoder_streams(container)
+        validate_decoder_streams(container, reading=True)
         last = None
         for frame in container.decode(video=0):
             if len(observations) >= max_frames or time.monotonic() - start >= max_seconds:
@@ -103,7 +103,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
             if not math.isfinite(timestamp) or last is not None and timestamp <= last:
                 raise UnsupportedMedia("Non-monotonic blind-search timestamps")
             last = timestamp
-            token, values = marker.decode_logits(_orient(frame_image(frame), info["rotation"]))
+            token, values = marker.decode_logits(reading_image(frame_image(frame), info))
             if len(values) != 100 or not all(math.isfinite(x) for x in values):
                 raise ValueError("Invalid decoder logits")
             row = {"time": timestamp, "token": token}
@@ -166,6 +166,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
                        "max_frames": max_frames, "max_seconds": max_seconds,
                        "coverage_limit": coverage_limit(info, max_frames=max_frames, max_seconds=max_seconds,
                                                         examined_until=timestamps[-1] - timestamps[0]),
+                       "normalization": info.get("normalization", []),
                        "max_hypotheses": max_hypotheses, "aggregate_attempts": attempts,
                        "phase_bank": "observed_bins_v2", "phase_resolution_s": 1 / 64, "aggregate_window_s": .09375,
                        "observed_ids": sorted(candidates), "expected_id_supplied": False,

@@ -47,6 +47,8 @@ function render(report) {
     addField('Evidence scope', scope.whole_file_examined ? 'At least one scheme examined the full file; see each pass.' : 'Sampled positions only; the rest of the file is not established.');
     scope.passes.forEach(p => addField('Detection pass', `${p.algorithm}: ${p.selection || p.coverage}${p.stop_reason ? `; stop: ${p.stop_reason}` : ''}`));
   }
+  const changes = {icc_profile_converted_to_srgb: 'colours converted to sRGB by the embedded profile', frames_reduced_to_1920: 'frames reduced to 1920 pixels', other_streams_ignored: 'subtitle or data tracks not examined'};
+  if (Array.isArray(w.normalization) && w.normalization.length) addField('Adjusted before the watermark check', w.normalization.map(n => changes[n] || 'other').join('; '));
   if (w.out_of_operator_scope && w.out_of_operator_scope.length) addField('Outside operator scope', w.out_of_operator_scope.join(', '));
   if (report.signed_id_observed === false) addField('Signed ID observation', 'The signed watermark ID was not observed in this scan.');
   addField('Provider', record.publisher);

@@ -44,6 +44,11 @@ transformed, unmarked and corrupted files; see [release evidence](../validation/
   the registry's original; otherwise `not_verified`. A matching public ID alone
   is not authenticated source attribution. Even perceptual similarity would not
   make a copy-resistant signature.
+- `watermark.normalization` lists what was changed before the watermark check:
+  `icc_profile_converted_to_srgb` (relative colorimetric, embedded profile up to
+  4 MiB; an unusable profile gives `not_checked`), `frames_reduced_to_1920`
+  (longest side, for video up to 4096 pixels) and `other_streams_ignored`
+  (subtitle and data tracks are not examined). An empty list means no change.
 - Video `search.coverage_limit` states how much the search budget can cover:
   `video_duration_s`, `examined_until_s`, `max_frames_cover_s`, `max_seconds` and
   `video_fits_max_frames`. It is descriptive and never changes the verdict. See

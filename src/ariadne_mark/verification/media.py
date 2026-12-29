@@ -108,7 +108,38 @@ def inspect_c2pa(path: Path, *, trust_anchors: Path | None = None, tsa_trust_anc
     return result
 
 
-def open_image(path: Path):
+MAX_ICC_BYTES = 4 * 1024 * 1024
+
+
+def _to_srgb(image, profile):
+    """Convert by the embedded profile. A profile that cannot be used is an
+    error: reading the pixels as sRGB anyway would be a guess."""
+    import io
+    from PIL import ImageCms
+    if len(profile) > MAX_ICC_BYTES:
+        raise UnsupportedMedia("The embedded colour profile is too large")
+    alpha = None
+    if "transparency" in image.info or "A" in image.getbands():
+        image = image.convert("RGBA")
+        alpha = image.getchannel("A")
+    if image.mode not in {"RGB", "L"}:
+        image = image.convert("RGB")
+    source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+    if source.profile.xcolor_space.strip() == "GRAY":
+        image = image.convert("L")
+    image = ImageCms.profileToProfile(image, source, ImageCms.createProfile("sRGB"), outputMode="RGB",
+                                      renderingIntent=ImageCms.Intent.RELATIVE_COLORIMETRIC)
+    if alpha is not None:
+        image.putalpha(alpha)
+    return image
+
+
+def open_image(path: Path, *, normalized=None):
+    """Open for export, or for checking when ``normalized`` is a list.
+
+    Checking also accepts an embedded colour profile and appends what it
+    changed to that list. Export keeps refusing such input.
+    """
     from PIL import Image, ImageOps
     try:
         with Image.open(path) as original:
@@ -118,8 +149,13 @@ def open_image(path: Path):
                 raise UnsupportedMedia("Image dimensions must be 256–4096 pixels")
             if original.mode not in {"RGB", "RGBA", "L", "LA", "P"}:
                 raise UnsupportedMedia("Convert image to 8-bit RGB/RGBA explicitly first")
-            if original.info.get("icc_profile"):
-                raise UnsupportedMedia("ICC-tagged input requires explicit conversion to sRGB before marking/checking")
+            profile = original.info.get("icc_profile")
+            if profile and normalized is None:
+                raise UnsupportedMedia("ICC-tagged input requires explicit conversion to sRGB before marking")
+            if profile:
+                image = _to_srgb(ImageOps.exif_transpose(original), profile)
+                normalized.append("icc_profile_converted_to_srgb")
+                return image
             return ImageOps.exif_transpose(original).convert("RGBA" if "transparency" in original.info or "A" in original.getbands() else "RGB")
     except UnsupportedMedia:
         raise
@@ -232,11 +268,13 @@ def verify_file(path: Path, *, marker=None, video_marker=None, legacy_video_mark
             video = path.suffix.lower() == ".mp4"
             if signed_out_of_scope and not primary:
                 raise _NoDecoder("signed_scheme_out_of_operator_scope")
+            normalization = []
             if video:
                 from ariadne_mark.video import sample_frames
                 frames = list(sample_frames(path))
+                normalization += getattr(frames[0], "normalization", ()) if frames else ()
             else:
-                frames = [(open_image(path), None)]
+                frames = [(open_image(path, normalized=normalization), None)]
             selection = "uniform_positions" if video else "whole_image"
             coverage = "sampled_positions" if video else "whole_image"
             view = VIDEO_VIEW if video else IMAGE_VIEW
@@ -344,7 +382,7 @@ def verify_file(path: Path, *, marker=None, video_marker=None, legacy_video_mark
                              engines_checked=engines, unavailable_engines=unavailable,
                              unavailable_auxiliary_engines=auxiliary_unavailable,
                              checked_frames=len({_frame_key(row, i) for i, row in enumerate(observations)}),
-                             attempts=attempts, evidence_scope=_evidence_scope(attempts, unavailable, video=video))
+                             attempts=attempts, normalization=normalization, evidence_scope=_evidence_scope(attempts, unavailable, video=video))
             # A missing required decoder cannot masquerade as an empty frame set.
             if unavailable and watermark["status"] in {"not_found", "not_checked"}:
                 watermark.update(status="not_checked", reason="incomplete_engine_coverage")

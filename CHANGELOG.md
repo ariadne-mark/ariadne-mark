@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Verifier: one address can hold at most two of the four upload slots, an upload below 32 KiB/s after its first five seconds is ended with 408 `upload_too_slow`, and every 429 carries `Retry-After`. Existing kits need the new `kit-proxy.conf` and a rendered `nginx.conf`.
+- Verification reads ICC-tagged images (converted to sRGB), video up to 4096 pixels (frames reduced to 1920) and MP4 files with subtitle or data tracks (not examined). `watermark.normalization` names each change. Export input rules are unchanged.
 - Export: an `asset_id` that is already in the registry is refused before encoding, not after it.
 - Verifier: temporary space and memory follow `max_upload_mb` instead of a fixed 512 MiB `/tmp`; an upload that does not fit gets 503 `temporary_storage_full` before its body is read. New kits get 576 MiB and 3,136 MiB by default.
 - Verifier: internal failures answer 503 `verifier_internal_error` instead of 422, and each one writes a JSON log line with stage, exception class and duration. 422 is left for unsupported or incomplete files. The kit edge logs its 5xx answers. No log holds request data, file names or addresses.

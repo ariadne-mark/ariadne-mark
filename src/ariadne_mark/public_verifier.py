@@ -138,7 +138,7 @@ def public_report(report, sources=()):
         allowed = ['status', 'reason', 'token', 'algorithm_scope', 'engines_checked',
                    'coverage', 'scope', 'sample_coverage', 'checked_frames', 'declared_schemes', 'out_of_operator_scope',
                    'configured_schemes', 'completed_schemes', 'supplemental_completed_schemes', 'signed_scheme_unchecked',
-                   'signed_routing', 'unavailable_engines', 'unavailable_auxiliary_engines']
+                   'signed_routing', 'normalization', 'unavailable_engines', 'unavailable_auxiliary_engines']
         result['watermark'] = {k: deepcopy(watermark[k]) for k in allowed if k in watermark}
         searches = [a['search'] for a in watermark.get('attempts', []) if 'search' in a]
         if searches:

@@ -9,7 +9,12 @@ import subprocess
 from ariadne_mark.errors import AriadneError, UnsupportedMedia
 
 
-def probe(path: Path) -> dict:
+# Reading a file back accepts what a platform may have added or enlarged.
+# The exporter's input rules do not change.
+MAX_SIDE, MAX_READING_SIDE = 1920, 4096
+
+
+def probe(path: Path, *, reading=False) -> dict:
     try:
         process = subprocess.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file",
                                   "-f", "mov", "-codec_whitelist", "h264,hevc,aac", "-show_streams", "-show_format", "-of", "json", str(path)],
@@ -19,15 +24,16 @@ def probe(path: Path) -> dict:
         raise UnsupportedMedia("Cannot inspect video; FFmpeg/ffprobe and a readable MP4 are required") from exc
     videos = [s for s in data.get("streams", []) if s["codec_type"] == "video"]
     audios = [s for s in data.get("streams", []) if s["codec_type"] == "audio"]
-    if len(videos) != 1 or len(audios) > 1 or len(data.get("streams", [])) != len(videos) + len(audios):
+    others = len(data.get("streams", [])) - len(videos) - len(audios)
+    if len(videos) != 1 or len(audios) > 1 or others and not reading:
         raise UnsupportedMedia("Support is limited to one video stream and at most one audio stream")
     video = videos[0]
     if video.get("codec_name") not in {"h264", "hevc"}:
         raise UnsupportedMedia("MP4 input video codec must be H.264 or HEVC")
     duration = float(data.get("format", {}).get("duration", 0))
     width, height = video.get("width", 0), video.get("height", 0)
-    if not 0 < duration <= 300 or min(width, height) < 256 or max(width, height) > 1920:
-        raise UnsupportedMedia("Video must be at most 5 minutes and 256–1920 pixels per dimension")
+    if not 0 < duration <= 300 or min(width, height) < 256 or max(width, height) > (MAX_READING_SIDE if reading else MAX_SIDE):
+        raise UnsupportedMedia(f"Video must be at most 5 minutes and 256–{MAX_READING_SIDE if reading else MAX_SIDE} pixels per dimension")
     if width % 2 or height % 2:
         raise UnsupportedMedia("H.264 export requires even frame dimensions")
     if video.get("sample_aspect_ratio", "1:1") not in {"1:1", "0:1", "N/A"}:
@@ -48,10 +54,22 @@ def probe(path: Path) -> dict:
     if rotation % 90:
         raise UnsupportedMedia("Only multiples of 90-degree rotation are supported")
     return {"width": width, "height": height, "duration": duration, "rotation": rotation,
-            "audio": bool(audios), "source": data}
+            "audio": bool(audios), "source": data,
+            "normalization": ["frames_reduced_to_1920"] * (max(width, height) > MAX_SIDE)
+                             + ["other_streams_ignored"] * bool(others)}
 
 
-def validate_decoder_streams(container):
+def reading_image(image, info):
+    """The picture a detector sees: upright and within the exporter's size."""
+    image = _orient(image, info["rotation"])
+    if "frames_reduced_to_1920" in info.get("normalization", ()):
+        from PIL import Image
+        scale = MAX_SIDE / max(image.size)
+        image = image.resize([max(1, round(side * scale)) for side in image.size], Image.Resampling.BICUBIC, reducing_gap=2)
+    return image
+
+
+def validate_decoder_streams(container, *, reading=False):
     """Check the actual PyAV decoder contexts before the first frame decode.
 
     The ffprobe preflight is separate; format/codec options alone are not
@@ -59,7 +77,7 @@ def validate_decoder_streams(container):
     """
     videos = list(container.streams.video)
     audios = list(container.streams.audio)
-    if len(videos) != 1 or len(audios) > 1 or len(container.streams) != len(videos) + len(audios):
+    if len(videos) != 1 or len(audios) > 1 or not reading and len(container.streams) != len(videos) + len(audios):
         raise UnsupportedMedia('Unexpected streams in PyAV decoder')
     if videos[0].codec_context.name not in {'h264', 'hevc'}:
         raise UnsupportedMedia('PyAV video decoder must be H.264 or HEVC')
@@ -244,11 +262,11 @@ class SampledFrame(tuple):
     caller can tell repeated decodes of one encoded frame apart from distinct
     frames without relying on float seconds.
     """
-    identity = None
+    identity, normalization = None, ()
 
-    def __new__(cls, image, time, identity=None):
+    def __new__(cls, image, time, identity=None, normalization=()):
         item = super().__new__(cls, (image, time))
-        item.identity = identity
+        item.identity, item.normalization = identity, normalization
         return item
 
 
@@ -277,9 +295,9 @@ def sample_frames(path: Path, *, samples: int = 5):
     """
     import av
     from ariadne_mark.video.color import frame_image
-    info = probe(path)
+    info = probe(path, reading=True)
     with av.open(str(path), format="mp4", options={"protocol_whitelist": "file", "codec_whitelist": "h264,hevc,aac", "enable_drefs": "0"}) as container:
-        validate_decoder_streams(container)
+        validate_decoder_streams(container, reading=True)
         stream = container.streams.video[0]
         seen = set()
         start = float((stream.start_time or 0) * stream.time_base)
@@ -293,5 +311,5 @@ def sample_frames(path: Path, *, samples: int = 5):
                     break
             if chosen is not None and chosen.pts not in seen:
                 seen.add(chosen.pts)
-                yield SampledFrame(_orient(frame_image(chosen), info["rotation"]), chosen.time,
-                                   frame_identity(chosen))
+                yield SampledFrame(reading_image(frame_image(chosen), info), chosen.time,
+                                   frame_identity(chosen), info.get("normalization", ()))
