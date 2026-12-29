@@ -110,12 +110,18 @@ class IsolatedVerifier:
                 self._request_id += 1
                 send_message(self._process.stdin, {'id': self._request_id, 'path': str(Path(path).resolve())})
                 result = self._receive(deadline)
-                if result.get('id') != self._request_id or 'report' not in result:
-                    raise AriadneError('Verification worker could not complete the check')
-                return result['report']
+                if result.get('id') != self._request_id or ('report' in result) == ('error' in result):
+                    raise AriadneError('Verification worker answered out of protocol')
             except BaseException:
+                # Timeout, broken channel or an answer to another request: the
+                # worker's state is unknown.
                 self._stop()
                 raise
+            if 'error' in result:
+                # The worker handled the failure and is ready for the next
+                # request; a restart would only reload the models.
+                raise AriadneError('Verification worker could not complete the check')
+            return result['report']
 
     def _stop(self):
         # Keep ownership until the group is killed, then reap; no poll/reap

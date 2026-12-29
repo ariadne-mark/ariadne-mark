@@ -28,6 +28,10 @@ while True:
   (path.parent/'descendant.pid').write_text(str(child.pid))
   time.sleep(60)
  elif path.name=='crash':os._exit(8)
+ elif path.read_bytes()==b'handled':
+  send_message(sys.stdout.buffer,{'id':command['id'],'error':'verification_failed'});continue
+ elif path.name=='stale':
+  send_message(sys.stdout.buffer,{'id':command['id']-1,'error':'verification_failed'});continue
  elif path.read_bytes()==b'slow':time.sleep(60)
  send_message(sys.stdout.buffer,{'id':command['id'],'report':{'schema_version':1,'label':'Fixture checked','watermark':{'status':'not_found'}}})
 '''
@@ -66,6 +70,24 @@ class IsolationTests(unittest.TestCase):
         self.verifier.close()
         self.assertIsNone(self.verifier._process)
         with self.assertRaises(AriadneError): self.verifier.verify(self.path / 'good')
+
+    def test_a_handled_error_keeps_the_loaded_worker(self):
+        self.verifier.verify(self.path / 'good')
+        pid = self.verifier._process.pid
+        (self.path / 'bad').write_bytes(b'handled')
+        for _ in range(3):
+            with self.assertRaises(AriadneError): self.verifier.verify(self.path / 'bad')
+        self.assertEqual(self.verifier.verify(self.path / 'good')['label'], 'Fixture checked')
+        self.assertEqual(self.verifier._process.pid, pid)
+
+    def test_an_answer_to_another_request_still_kills_the_worker(self):
+        self.verifier.verify(self.path / 'good')
+        pid = self.verifier._process.pid
+        (self.path / 'stale').write_bytes(b'fixture')
+        with self.assertRaises(AriadneError): self.verifier.verify(self.path / 'stale')
+        self.assertIsNone(self.verifier._process)
+        self.verifier.verify(self.path / 'good')
+        self.assertNotEqual(self.verifier._process.pid, pid)
 
     def test_repeated_jobs_reuse_worker_without_more_live_fds(self):
         self.verifier.verify(self.path / 'good')
