@@ -42,3 +42,18 @@ actual production engine/budgets and transformations, and marked positives.
 Report per-asset results, incomplete searches and wrong IDs separately. GPU
 remover costs and a unified ONNX implementation remain unmeasured hypotheses;
 CPU attack timing is not a universal lower bound for an attacker.
+
+## Long run of the verifier
+
+```sh
+python benchmarks/reliability/long_run.py long-run.jsonl --uploads 400
+```
+
+Sends different unmarked images, short videos and broken files through one
+verifier and records the memory of the server and its worker. Linux only.
+
+One run of 400 uploads on 2026-12-29 (two CPU cores, 193 seconds): the worker
+stayed between 937 and 963 MB (946 MB after 20 uploads, 949 MB after 400) and
+never restarted; the server used 67 to 97 MB. No temporary file remained. The
+360 readable files gave `not_found`, the 40 broken ones `not_checked`. This
+shows no growth over 400 uploads, not over weeks of service.
