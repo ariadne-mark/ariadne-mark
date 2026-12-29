@@ -35,6 +35,11 @@ class Registry:
         with self.connect() as db:
             return db.execute("SELECT 1 FROM assets WHERE token=?", (token,)).fetchone() is not None
 
+    def contains_asset(self, asset_id):
+        """Early answer only; the UNIQUE constraint in ``add`` stays decisive."""
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM assets WHERE asset_id=?", (str(asset_id),)).fetchone() is not None
+
     def add(self, token: str, record: ProvenanceRecord, sha256: str, receipt: dict, manifest=None):
         """Commit the record and optional final binary manifest atomically.
 

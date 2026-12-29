@@ -203,6 +203,9 @@ class SDK:
         receipt_path = destination.with_name(destination.name + ".receipt.json")
         if destination.exists() or receipt_path.exists() or source == destination:
             raise AriadneError("Output already exists; choose a new destination")
+        # Registries supplied by an integrator may not have this lookup.
+        if hasattr(self.registry, "contains_asset") and self.registry.contains_asset(record.asset_id):
+            raise AriadneError("This asset_id is already registered; use a new asset_id for a new export")
         parent_status = inspect_c2pa(source)
         if parent_status["status"] in {"invalid", "not_checked", "expired_credential"}:
             raise VerificationFailed("Input C2PA is invalid or could not be checked")
