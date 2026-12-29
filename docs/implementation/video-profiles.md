@@ -70,9 +70,18 @@ IDs are reported together as `multiple_ids` (every ID with its positions); the
 signed token and registry never select the answer.
 
 Default search budgets: 2000 frames, 120 seconds, 512 aggregate hypotheses.
-Budget exhaustion gives incomplete/not_checked, never a negative. A lone ID
-without aggregate confirmation is `single_observation`, not a confirmed claim.
-A recovered ID describes observed watermark evidence; early stopping does not
+Budget exhaustion gives incomplete/not_checked, never a negative.
+
+For an unmarked video the time budget usually ends first. On a server with two
+CPU cores, 120 seconds covered about 1,070 frames of 720p (35 s at 30 fps) and
+770 frames of 1080p (25 s at 30 fps); one clip per size was measured on
+2026-12-29. A longer unmarked video gets `not_checked`. The frame budget alone
+ends at 67 s for 30 fps, on any hardware. A marked video is not affected while
+its mark is found within the examined part. `search.coverage_limit` reports the
+video duration, the examined part and what the frame budget can cover.
+
+A lone ID without aggregate confirmation is `single_observation`, not a
+confirmed claim. A recovered ID describes observed watermark evidence; early stopping does not
 establish full-video coverage or cryptographic source authentication. Candidate
 period/phase aggregation remains exploratory: the small negative-control set
 does not calibrate population false positives. Longer files may require a

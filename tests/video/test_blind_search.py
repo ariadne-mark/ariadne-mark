@@ -12,7 +12,7 @@ B = '014d000000000001'
 
 
 class BlindSearchTests(unittest.TestCase):
-    def run_scan(self, tokens, aggregates=(), **limits):
+    def run_scan(self, tokens, aggregates=(), info=None, **limits):
         calls = []
         aggregates = iter(aggregates)
         class Frame:
@@ -33,7 +33,7 @@ class BlindSearchTests(unittest.TestCase):
                 return next(aggregates, None)
         self_test = self
         with patch.dict('sys.modules', av=types.SimpleNamespace(open=lambda *a, **k: Container())), \
-             patch('ariadne_mark.video.probe', return_value={'rotation': 0}), \
+             patch('ariadne_mark.video.probe', return_value={'rotation': 0, **(info or {})}), \
              patch('ariadne_mark.video.validate_decoder_streams'), \
              patch('ariadne_mark.video.color.frame_image', side_effect=lambda f: f.to_image()):
             result = scan_video(Path('fixture.mp4'), Marker(), **limits)
@@ -85,6 +85,32 @@ class BlindSearchTests(unittest.TestCase):
         result, _ = self.run_scan([None] * 20, [A], max_hypotheses=1)
         self.assertEqual(result['status'], 'not_checked')
         self.assertFalse(result['search']['hypotheses_complete'])
+
+    def test_report_states_how_much_of_the_video_the_budget_covers(self):
+        info = {'duration': 100 / 24, 'source': {'streams': [{'codec_type': 'audio'}, {'codec_type': 'video', 'avg_frame_rate': '24/1'}]}}
+        result, _ = self.run_scan([None] * 100, max_frames=48, info=info)
+        self.assertEqual(result['status'], 'not_checked')
+        self.assertEqual(result['search']['coverage_limit'], {
+            'video_duration_s': 4.167, 'examined_until_s': 1.958, 'max_frames_cover_s': 2.0,
+            'max_seconds': 120, 'video_fits_max_frames': False})
+        result, _ = self.run_scan([None] * 100, info=info)
+        self.assertEqual(result['status'], 'not_found')  # verdict rule unchanged
+        self.assertTrue(result['search']['coverage_limit']['video_fits_max_frames'])
+
+    def test_unknown_rate_or_duration_is_reported_as_unknown(self):
+        for rate in ('0/0', 'N/A', None):
+            info = {'source': {'streams': [{'codec_type': 'video', 'avg_frame_rate': rate}]}}
+            limit = self.run_scan([None] * 5, info=info)[0]['search']['coverage_limit']
+            self.assertIsNone(limit['max_frames_cover_s'])
+            self.assertIsNone(limit['video_fits_max_frames'])
+            self.assertIsNone(limit['video_duration_s'])
+
+    def test_public_report_and_page_show_the_limit(self):
+        from ariadne_mark.public_verifier import public_report
+        limit = {'video_duration_s': 75.0, 'examined_until_s': 36.2}
+        report = public_report({'watermark': {'status': 'not_checked', 'attempts': [
+            {'search': {'reason': 'frame_or_time_budget', 'coverage_limit': limit}}]}})
+        self.assertEqual(report['watermark']['search']['coverage_limit'], limit)
 
     def test_direct_early_stop_does_not_claim_complete_video_coverage(self):
         result, calls = self.run_scan([A, A] + [None] * 18)

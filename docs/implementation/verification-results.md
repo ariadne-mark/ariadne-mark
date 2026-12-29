@@ -44,6 +44,10 @@ transformed, unmarked and corrupted files; see [release evidence](../validation/
   the registry's original; otherwise `not_verified`. A matching public ID alone
   is not authenticated source attribution. Even perceptual similarity would not
   make a copy-resistant signature.
+- Video `search.coverage_limit` states how much the search budget can cover:
+  `video_duration_s`, `examined_until_s`, `max_frames_cover_s`, `max_seconds` and
+  `video_fits_max_frames`. It is descriptive and never changes the verdict. See
+  the [measured limits](video-profiles.md).
 - Video `watermark.sample_coverage` reports matched/sample counts per engine,
   partial/aggregate-only evidence and `whole_video_coverage: not_established`.
   It does not invent a whole-file confidence percentage from sampled frames.

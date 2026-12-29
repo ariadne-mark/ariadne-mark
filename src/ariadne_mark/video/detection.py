@@ -6,6 +6,7 @@ The small benchmark is not a calibration of this multiple-hypothesis detector.
 import math
 import time
 from collections import Counter
+from fractions import Fraction
 
 from ariadne_mark.errors import UnsupportedMedia
 
@@ -48,6 +49,28 @@ def phase_groups(times, *, max_hypotheses=512):
                 return
             yielded += 1
             yield period, phase, indices
+
+
+def coverage_limit(info, *, max_frames, max_seconds, examined_until):
+    """How much of this video the search budget can cover, for the report.
+
+    Descriptive only: it never enters the verdict. ``max_seconds`` is wall
+    time, so the seconds of video it covers depend on the host. Unknown rate
+    or duration stays None instead of being guessed.
+    """
+    streams = info.get("source", {}).get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    try:
+        rate = Fraction(video.get("avg_frame_rate") or 0)
+    except (ValueError, ZeroDivisionError):
+        rate = 0
+    duration = info.get("duration")
+    covers = float(max_frames / rate) if rate > 0 else None
+    return {"video_duration_s": round(duration, 3) if duration else None,
+            "examined_until_s": round(examined_until, 3),
+            "max_frames_cover_s": round(covers, 3) if covers else None,
+            "max_seconds": max_seconds,
+            "video_fits_max_frames": covers >= duration if covers and duration else None}
 
 
 def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses=512):
@@ -141,6 +164,8 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
             "search": {"reason": reason, "frames_decoded": len(observations),
                        "file_exhausted": complete, "hypotheses_complete": hypotheses_complete,
                        "max_frames": max_frames, "max_seconds": max_seconds,
+                       "coverage_limit": coverage_limit(info, max_frames=max_frames, max_seconds=max_seconds,
+                                                        examined_until=timestamps[-1] - timestamps[0]),
                        "max_hypotheses": max_hypotheses, "aggregate_attempts": attempts,
                        "phase_bank": "observed_bins_v2", "phase_resolution_s": 1 / 64, "aggregate_window_s": .09375,
                        "observed_ids": sorted(candidates), "expected_id_supplied": False,

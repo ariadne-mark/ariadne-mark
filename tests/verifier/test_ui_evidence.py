@@ -50,6 +50,15 @@ class UiEvidenceTests(unittest.TestCase):
         self.assertEqual(fields.count('Watermark ID (unconfirmed)'), 1)
         self.assertFalse(any('single read' in s for s in fields))
 
+    def test_budget_stop_names_the_checked_part(self):
+        script = Path(__file__).resolve().parents[2] / 'src/ariadne_mark/verifier_assets/app.js'
+        report = {'watermark': {'status': 'not_checked', 'search': {'frames_decoded': 1087, 'file_exhausted': False,
+                  'reason': 'frame_or_time_budget', 'coverage_limit': {'video_duration_s': 75.0, 'examined_until_s': 36.2}}}}
+        result = subprocess.run(['node', '-e', SCRIPT.replace("elements.get('provenance').children.map(x=>x.textContent)",
+                                 "elements.get('search').textContent"), str(script)], input=json.dumps(report),
+                                text=True, capture_output=True, timeout=10, check=True)
+        self.assertIn('Checked the first 36.2 s of 75.0 s', json.loads(result.stdout))
+
     def test_id_text_is_rendered_as_text_not_html(self):
         # Public result renderer must preserve literal text through textContent.
         text = '<img src=x onerror=alert(1)>'

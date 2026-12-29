@@ -144,7 +144,7 @@ def public_report(report, sources=()):
         if searches:
             allowed = ['reason', 'frames_decoded', 'file_exhausted', 'hypotheses_complete',
                        'max_frames', 'max_seconds', 'cnn_passes', 'whole_video_coverage',
-                       'phase_bank', 'phase_resolution_s', 'aggregate_window_s', 'selection', 'time_range_s']
+                       'phase_bank', 'phase_resolution_s', 'aggregate_window_s', 'selection', 'time_range_s', 'coverage_limit']
             result['watermark']['search'] = {k: searches[-1][k] for k in allowed if k in searches[-1]}
         if isinstance(watermark.get('ids'), list):
             result['watermark']['ids'] = [_public_id(e) for e in watermark['ids'][:MAX_PUBLIC_IDS] if isinstance(e, dict)]
