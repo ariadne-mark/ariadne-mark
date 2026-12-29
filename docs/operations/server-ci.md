@@ -4,6 +4,14 @@ SDK/runtime tests execute on the EC2 test server. Public pull requests never
 automatically run code on that host. Automatic GitHub notices explicitly say
 runtime qualification is pending; a green notice is not release qualification.
 
+A pull request gets two GitHub-hosted jobs with read-only tokens. **Requirements
+traceability** looks for successful EC2 evidence for the exact head SHA; its
+script comes from the base branch, not from the pull request. **Pure Python
+tests** runs the suite of the pull request without models or media libraries;
+tests that need them are skipped, so a pass is not a release qualification.
+GitHub reads the workflow file itself from the pull request. A change under
+`.github/` therefore always needs a maintainer's review before merging.
+
 For a reviewed revision, the maintainer provisions a temporary repository runner
 with the name `ariadne-qualification`, the sole custom label
 `ariadne-manual-qualified`, no default labels and ephemeral one-job registration.
