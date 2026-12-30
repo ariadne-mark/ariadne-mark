@@ -212,7 +212,11 @@ The video path now explicitly reads and writes the SDR matrix/range. Supported
 matrices are BT.709, BT.601 (BT.470BG/SMPTE170M), FCC and SMPTE240M. The focused
 color reference/export tests cover BT.601/BT.709, full and limited range.
 Unspecified matrix/range uses an explicit BT.601/limited fallback (full for
-`yuvj*`); this is an assumption, not a way to infer a missing source tag.
+`yuvj*`) for conversion; this is an assumption, not a way to infer a missing
+source tag. The export does not write the assumption: a matrix or limited range
+that the input did not declare stays undeclared, so a player treats the export
+like the source. Full range is always written. `color_pipeline.declared` in the
+receipt says which of the two the file declares.
 Unsupported matrices and mid-stream matrix/range changes require explicit
 normalization and fail closed. Primaries/transfer tags are preserved, not
 converted. HDR remains unsupported.

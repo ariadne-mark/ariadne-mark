@@ -153,8 +153,7 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
             if converter is None:
                 policy = ColorPolicy.from_frame(frame)
                 converter = ColorConverter(policy)
-                encoded.codec_context.colorspace = policy.matrix
-                encoded.codec_context.color_range = policy.range
+                encoded.codec_context.colorspace, encoded.codec_context.color_range = policy.tags
                 encoded.codec_context.color_primaries = stream.codec_context.color_primaries
                 encoded.codec_context.color_trc = stream.codec_context.color_trc
             converter.policy.check(frame)
@@ -218,6 +217,7 @@ def encode_video(source: Path, destination: Path, marker, token: str, *, visible
             "watermark_algorithm": getattr(marker, "algorithm", "custom"),
             "batch_size": getattr(marker, "batch_size", 1), "h264_crf": 18,
             "color_pipeline": {"matrix": converter.policy.matrix, "range": converter.policy.range,
+                               "declared": {"matrix": converter.policy.tags[0] != 2, "range": converter.policy.tags[1] != 0},
                                "rounding": "accurate_full_chroma", "version": 2,
                                "bypass": "explicit_encoder_format_preserve_code_values"},
             "profile": getattr(marker, "profile", "legacy"),

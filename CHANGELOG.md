@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Export: a video without a declared colour matrix or range no longer gets BT.601/limited written into the output. Players that treat untagged HD as BT.709 changed its colours after export. Pixel processing is unchanged; the receipt reports `color_pipeline.declared`.
 - Verifier: one address can hold at most two of the four upload slots, an upload below 32 KiB/s after its first five seconds is ended with 408 `upload_too_slow`, and every 429 carries `Retry-After`. Existing kits need the new `kit-proxy.conf` and a rendered `nginx.conf`.
 - Registry: a verifier with a read-only registry starts after an export was killed during its commit. It reads a private rolled-back copy until the next export repairs the file.
 - Verification reads ICC-tagged images (converted to sRGB), video up to 4096 pixels (frames reduced to 1920) and MP4 files with subtitle or data tracks (not examined). `watermark.normalization` names each change. Export input rules are unchanged.
