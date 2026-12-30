@@ -93,6 +93,9 @@ signed token and registry never select the answer.
 Default search budgets: 2000 frames, 120 seconds, 512 aggregate hypotheses.
 Budget exhaustion gives incomplete/not_checked, never a negative. A lone ID
 without aggregate confirmation is `single_observation`, not a confirmed claim.
+A window group confirms an ID only when the code corrected at most 3 bits. An ID
+that needed 4 or 5 is `single_observation` when no other ID was read, and
+otherwise appears only in `search.unconfirmed_summed_ids`; it never makes a conflict.
 A recovered ID describes observed watermark evidence; early stopping does not
 establish full-video coverage or cryptographic source authentication. Candidate
 period/phase aggregation remains exploratory: the small negative-control set

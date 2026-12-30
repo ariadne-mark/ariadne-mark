@@ -73,7 +73,7 @@ def _public_id(entry):
                                               'last_time_s', 'matches_signed_claim', 'reclassified', 'regions') if k in entry}
     if isinstance(entry.get('bases'), list):
         result['bases'] = [{k: b[k] for k in ('algorithm', 'basis', 'unique_frames', 'observations',
-                                               'aggregate_hits', 'conflicting_aggregate_ids') if k in b}
+                                               'aggregate_hits', 'conflicting_aggregate_ids', 'confirms') if k in b}
                            for b in entry['bases'][:MAX_PUBLIC_PASSES] if isinstance(b, dict)]
     if isinstance(entry.get('positions_s'), list):
         positions = entry['positions_s']

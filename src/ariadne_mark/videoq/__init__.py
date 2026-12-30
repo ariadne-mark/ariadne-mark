@@ -319,7 +319,11 @@ class VideoWatermarker:
                 rows.append({'time': timestamp, 'token': h['token']})
                 logits.append(h['logits'])
             h, _ = self._request({'op': 'aggregate', 'logits': logits}) if logits else ({'token': None}, b'')
-            return (rows, {'token': h['token']} if h['token'] else None)
+            if not h['token']:
+                return rows, None
+            from ariadne_mark.video.detection import sum_confirms
+            bits = h.get('corrected_bits')
+            return rows, {'token': h['token'], 'corrected_bits': bits, 'confirms': sum_confirms(bits)}
 
     def decode_logits(self, image):
         """Return one fresh decoder observation; no expected payload is accepted."""

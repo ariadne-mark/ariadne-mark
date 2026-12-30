@@ -46,7 +46,7 @@ The response is HTTP200 for a completed inspection request, not necessarily a re
 |---|---|
 | `verified_claim` | C2PA signature and file binding validated; issuer trust is a separate field |
 | `recovered_claim` | Compatible watermark ID recovered; not cryptographic authentication of an edited copy |
-| `single_observation` | One individual ID read without sufficient confirmation |
+| `single_observation` | An ID read in one frame, or only in a sum of frames that needed 4–5 corrected bits; not confirmed |
 | `not_found` | No supported ID recovered within the completed inspection scope |
 | `not_checked` | Missing engine, budget or another operational/incomplete check |
 | `multiple_ids` | Several distinct watermark IDs read; see `watermark.ids` and `watermark.evidence_scope`. Each applies only where it was read |

@@ -643,7 +643,7 @@ def _id_evidence(observations, aggregates, *, video):
         scheme["observations"] += 1
         if isinstance(row.get("time"), (int, float)):
             scheme["times"].add(row["time"])
-    aggregate_ids = {}
+    aggregate_ids, confirming = {}, set()
     for row in aggregates:
         token = row.get("token")
         if token is None:
@@ -652,6 +652,8 @@ def _id_evidence(observations, aggregates, *, video):
         aggregate_ids.setdefault(name, set()).add(token)
         hits = found.setdefault(token, {"individual": {}, "aggregate": {}})["aggregate"]
         hits[name] = hits.get(name, 0) + 1
+        if row.get("confirms") is not False:
+            confirming.add((name, token))
     ids = []
     for token, evidence in found.items():
         bases, basis = [], None
@@ -664,13 +666,14 @@ def _id_evidence(observations, aggregates, *, video):
                               "observations": individual["observations"]})
             if hits:
                 bases.append({"algorithm": name, "basis": "aggregate", "aggregate_hits": hits,
-                              "conflicting_aggregate_ids": len(aggregate_ids[name]) > 1})
+                              "conflicting_aggregate_ids": len(aggregate_ids[name]) > 1,
+                              **({} if (name, token) in confirming else {"confirms": False})})
             if basis is None:
                 if individual and not video:
                     basis = "single_image_decode"
                 elif unique >= 2:
                     basis = "two_or_more_unique_frames_one_scheme"
-                elif hits and len(aggregate_ids[name]) == 1:
+                elif (name, token) in confirming and len(aggregate_ids[name]) == 1:
                     basis = "unambiguous_aggregate_one_scheme"
         entry = {"token": token, "status": "confirmed" if basis else "observed",
                  "confirmation_basis": basis, "bases": bases}
@@ -695,9 +698,15 @@ def summarize_watermarks(observations, aggregates, *, video):
     ``ids``; none is promoted to the file's ID. Confirmation counts unique
     decoded frames within one payload scheme, so a frame read twice (two
     passes or two views) is one frame, not two.
+
+    A sum marked ``confirms: False`` corrected too many bits. It is shown as
+    an unconfirmed ID only when no other ID was read, and never as a conflict.
     """
-    tokens = {row["token"] for row in [*observations, *aggregates] if row.get("token") is not None}
-    ids = _id_evidence(observations, aggregates, video=video)
+    tokens = {row["token"] for row in [*observations, *(a for a in aggregates if a.get("confirms") is not False)]
+              if row.get("token") is not None}
+    counted = [a for a in aggregates if a.get("confirms") is not False or not tokens or a.get("token") in tokens]
+    tokens = tokens or {a["token"] for a in counted if a.get("token") is not None}
+    ids = _id_evidence(observations, counted, video=video)
     result = {"status": "recovered_claim" if tokens else "not_found", "samples": observations,
               "aggregates": aggregates, "scope": "sampled_frames" if video else "whole_image"}
     if not observations:

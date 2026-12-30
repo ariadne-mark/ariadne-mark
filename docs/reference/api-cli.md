@@ -59,7 +59,7 @@ external records remains possible. The allowance is an SDK clock-skew policy.
 | `watermark.status=recovered_claim` | Supported ID recovered; not a factual-truth or whole-video certificate |
 | `not_found` | Scoped check completed without a supported mark |
 | `not_checked` | Check incomplete/unavailable; not a successful negative |
-| `single_observation` | A video ID was observed once without sufficient corroboration |
+| `single_observation` | A video ID was read in one frame, or only in a sum of frames that needed 4–5 corrected bits; not confirmed |
 | `multiple_ids` | Several distinct watermark IDs were read. Each is listed in `watermark.ids` with its scheme, basis (`confirmed`/`observed`) and observed positions. No ID is chosen for the file, and several IDs do not by themselves invalidate a C2PA signature |
 | `c2pa.status=invalid` | Invalid credential; `c2pa.reason` gives the cause. Watermark evidence is reported separately |
 | `token_mismatch` | One recovered ID differs from the signed claim: conflicting claims, not by itself an invalid signature |

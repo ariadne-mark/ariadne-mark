@@ -9,6 +9,16 @@ from collections import Counter
 
 from ariadne_mark.errors import UnsupportedMedia
 
+# BCH-5 corrects up to 5 bits. A sum of frames is one of up to 512 hypotheses,
+# so its ID confirms only with a smaller correction (A3, 3 bits). A single
+# frame keeps the full capacity: it never confirms an ID on its own.
+MAX_SUMMED_CORRECTED_BITS = 3
+
+
+def sum_confirms(corrected_bits):
+    """An unknown number of corrected bits never confirms an ID."""
+    return type(corrected_bits) is int and 0 <= corrected_bits <= MAX_SUMMED_CORRECTED_BITS
+
 
 def phase_groups(times, *, max_hypotheses=512, extra_periods=()):
     """Bounded unknown-phase bank, independent of timestamp denominators.
@@ -146,7 +156,7 @@ def _scan_regions(frames, marker, regions, *, max_passes, deadline):
 
 
 def _corrected(marker, token):
-    """How many code bits the last accepted read needed; reported, never used in the verdict."""
+    """How many code bits the last accepted read needed; decides only whether a sum confirms."""
     bits = getattr(marker, "last_corrected_bits", None) if token else None
     return {} if bits is None else {"corrected_bits": bits}
 
@@ -211,7 +221,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
         raise UnsupportedMedia("No decodable video frames within the search budget")
     aggregates, attempts = [], []
     candidates = set(counts)
-    aggregate_candidates = set()
+    aggregate_candidates, weak = set(), set()
     hypotheses_complete = True
     if not direct and len(candidates) <= 1:
         for group in phase_groups(timestamps, max_hypotheses=max_hypotheses, extra_periods=extra_periods):
@@ -221,11 +231,20 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
                 break
             period, phase, indices = group
             token = marker.aggregate_logits([logits[i] for i in indices])
-            attempts.append({"period_s": period, "phase_s": phase, "samples": len(indices), "token": token, **_corrected(marker, token)})
-            if token:
+            corrected = _corrected(marker, token)
+            attempts.append({"period_s": period, "phase_s": phase, "samples": len(indices), "token": token, **corrected})
+            if token and sum_confirms(corrected.get("corrected_bits")):
                 aggregate_candidates.add(token)
                 candidates.add(token)
+            elif token:
+                weak.add(token)
         aggregates = [{"token": t} for t in sorted(aggregate_candidates)]
+        weak -= aggregate_candidates
+        if weak and not candidates:
+            # Only over-corrected sums: shown as unconfirmed. Next to any other
+            # ID they stay in ``search`` and never make a conflict.
+            candidates = set(weak)
+            aggregates = [{"token": t, "confirms": False} for t in sorted(weak)]
     # A single individual observation is retained, not promoted to confirmation.
     # An exhausted search is only a bounded negative for this one scheme.
     # Several IDs are several observed claims, not invalid evidence; no ID is
@@ -268,6 +287,7 @@ def scan_video(path, marker, *, max_frames=2000, max_seconds=120, max_hypotheses
                        "max_hypotheses": max_hypotheses, "aggregate_attempts": attempts,
                        "phase_bank": "observed_bins_v2", "phase_resolution_s": 1 / 64, "aggregate_window_s": .09375,
                        "observed_ids": sorted(candidates), "expected_id_supplied": False,
+                       "max_summed_corrected_bits": MAX_SUMMED_CORRECTED_BITS, "unconfirmed_summed_ids": sorted(weak),
                        "signed_profile_or_registry_used": False, "cnn_passes": 1 + len(boxes), **({"extra_regions": extra} if extra else {}),
                        "whole_video_coverage": "not_established",
                        "selection": "sequential_from_start",
