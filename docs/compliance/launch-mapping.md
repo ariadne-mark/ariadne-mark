@@ -16,7 +16,7 @@ The California consolidated page was read directly in the browser because the te
 
 ## Cadence is not a legal safe harbor
 
-None of the reviewed marking provisions specifies a mandatory number of marked frames or a 1/2/5-second cadence. That does **not** make every sparse cadence sufficient. The SDK keeps `economy_5s` as a requested engineering default and offers `economy_2s` and `resilient`; the requirement planner retains a durability-review finding for Economy.
+None of the reviewed marking provisions specifies a mandatory number of marked frames or a 1/2/5-second cadence. That does **not** make every sparse cadence sufficient. The SDK uses `economy_2s_8f` as its engineering default and offers `economy_5s`, `economy_2s`, `social_2s` and `resilient`; the requirement planner retains a durability-review finding for Economy.
 
 The [Commission's final guidelines, C(2026) 7702 final of 5 November 2026](https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-transparency-obligations), sections4.2.1–4.2.3, discuss marking together with available detection, common alterations and adversarial robustness. The narrow controlled-environment cases are not blanket exemptions for publicly exported entertainment content. The [voluntary Code](https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content) is a distinct compliance route with further measures; this SDK does not claim full adherence or universal detector routing.
 

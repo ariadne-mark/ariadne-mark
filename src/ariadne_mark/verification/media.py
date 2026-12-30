@@ -424,16 +424,21 @@ class _NoDecoder(Exception):
         self.reason = reason
 
 
-def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, tsa_trust_anchors=None):
+def verify_video_export(path, engine, expected_windows, *, expected_columns=None, trust_anchors=None, tsa_trust_anchors=None):
     """Known-schedule export read-back, separate from blind public verification.
 
     At least one independently decoded ID per occupied window. Failed decoder
     observations remain in the receipt. The expected payload is never passed
     to the decoder; SDK.mark compares the returned evidence after this call.
+
+    social_2s: every column is cut out and read on its own, at least one ID per
+    column and window. Only windows with all their column frames are required;
+    a shorter one at the end of the file is read and reported.
     """
     from ariadne_mark.video import selected_window_frames, sample_frames, _orient, frame_identity
     from ariadne_mark.video.color import frame_image
-    if engine.profile not in {"economy_5s", "economy_2s"}:
+    from ariadne_mark.video.policy import COLUMN_NAMES, ECONOMY_PROFILES, WHOLE_FRAMES, WINDOW_FRAMES
+    if engine.profile not in ECONOMY_PROFILES:
         frames = list(sample_frames(path))
         raw, aggregate = engine.decode_frames(frames)
         rows = _annotate(raw, frames, 0, engine.algorithm)
@@ -444,20 +449,36 @@ def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, t
         return _verification_result(path, inspect_c2pa(path, trust_anchors=trust_anchors, tsa_trust_anchors=tsa_trust_anchors),
                                     watermark, registry=None, video=True)
     rows, found, seen = [], set(), set()
-    for frame, timestamp, window, rotation in selected_window_frames(path, engine.profile):
+    column_frames, columns_found, read_boxes = {}, {}, ()
+    for frame, timestamp, window, rotation, *boxes in selected_window_frames(path, engine.profile):
         seen.add(window)
-        if window in found:
+        if boxes:
+            read_boxes = boxes[0]
+            column_frames[window] = column_frames.get(window, 0) + 1
+            done = columns_found.setdefault(window, set())
+            views = [(name, box) for name, box in zip(COLUMN_NAMES, read_boxes) if name not in done]
+        else:
+            views = [] if window in found else [(None, None)]
+        if not views:
             continue
         identity = frame_identity(frame)
-        observations, _ = engine.decode_frames([(_orient(frame_image(frame), rotation), timestamp)])
-        if len(observations) != 1:
-            raise AriadneError("Incomplete Economy read-back")
-        row = {**observations[0], "window": window, "algorithm": engine.algorithm, "pass": 0}
-        if identity and "frame" not in row:
-            row["frame"] = identity
-        rows.append(row)
-        if row.get("token"):
-            found.add(window)
+        image = _orient(frame_image(frame), rotation)
+        for name, box in views:
+            view = image if name is None else image.crop((box[0], box[1], box[0] + box[2], box[1] + box[3]))
+            observations, _ = engine.decode_frames([(view, timestamp)])
+            if len(observations) != 1:
+                raise AriadneError("Incomplete Economy read-back")
+            row = {**observations[0], "window": window, "algorithm": engine.algorithm, "pass": 0}
+            if name is not None:
+                row["region"] = name
+            if identity and "frame" not in row:
+                row["frame"] = identity
+            rows.append(row)
+            if row.get("token"):
+                if name is None:
+                    found.add(window)
+                else:
+                    done.add(name)
     watermark = summarize_watermarks(rows, [], video=True)
     all_windows_have_id = seen == set(expected_windows) == found
     # Export diagnostics have a known schedule plus a separately signed exact
@@ -479,6 +500,20 @@ def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, t
         "observed_windows": sorted(seen), "windows_with_id": sorted(found),
         "all_windows_have_id": all_windows_have_id,
         "interpretation": "known_schedule_export_check_not_blind_search"}
+    if engine.profile in WHOLE_FRAMES:
+        planned = expected_columns or {}
+        planned_frames = {w["index"]: w["marked_frames"] for w in planned.get("windows", ())}
+        same_plan = column_frames == planned_frames and (
+            not planned_frames or [list(box) for box in read_boxes] == planned.get("boxes"))
+        full = WINDOW_FRAMES[engine.profile] - WHOLE_FRAMES[engine.profile]
+        required = sorted(w for w, n in column_frames.items() if n == full)
+        missing = [{"window": w, "columns": [n for n in COLUMN_NAMES if n not in columns_found[w]]}
+                   for w in sorted(column_frames) if len(columns_found[w]) < len(COLUMN_NAMES)]
+        watermark["export_window_readback"].update(
+            columns=[{"name": n, "box": list(b)} for n, b in zip(COLUMN_NAMES, read_boxes)],
+            column_windows=sorted(column_frames), required_column_windows=required, columns_without_id=missing,
+            same_columns_as_export=same_plan,
+            all_columns_have_id=same_plan and not any(m["window"] in required for m in missing))
     passes = [_pass_summary(0, engine, engine.algorithm, rows, selection="known_schedule_windows",
                             preprocessing=VIDEO_VIEW, coverage="scheduled_windows")]
     watermark["evidence_scope"] = _evidence_scope(passes, [], video=True)
@@ -486,16 +521,37 @@ def verify_video_export(path, engine, expected_windows, *, trust_anchors=None, t
     return _verification_result(path, c2pa, watermark, registry=None, video=True)
 
 
+def _registry_problem(exc):
+    """A fixed reason code; exception text can contain local paths."""
+    import sqlite3
+    if isinstance(exc, sqlite3.OperationalError) and any(word in str(exc) for word in ("locked", "busy")):
+        return "registry_busy"
+    return "registry_error"
+
+
 def _registry_recovery(path, token, schemes, registry, digest, *, trust_anchors=None, tsa_trust_anchors=None):
-    """Registry entry for one recovered ID, bound to the schemes that read it."""
-    stored = registry.get(token)
+    """Registry entry for one recovered ID, bound to the schemes that read it.
+
+    A failed lookup is ``registry_unavailable``: it is neither an unknown ID nor
+    a reason to withhold the watermark and C2PA results already obtained.
+    """
+    try:
+        stored = registry.get(token)
+    except Exception as exc:  # any registry backend; no message or path is reported
+        return {"status": "registry_unavailable", "reason": _registry_problem(exc),
+                "binding": "watermark_only_not_cryptographic"}
     recovery = {"status": "found" if stored else "unknown_id", "binding": "watermark_only_not_cryptographic"}
     if stored:
         recovery.update(record=stored["record"],
                         content_binding="exact_registered_file" if digest() == stored["sha256"] else "not_verified",
                         record_scope="registry_entry_for_id_not_authenticated_source_of_this_copy")
         if hasattr(registry, 'get_manifest'):
-            bundle = registry.get_manifest(token=token)
+            try:
+                bundle = registry.get_manifest(token=token)
+            except Exception as exc:
+                bundle = None
+                recovery['manifest'] = {'status': 'not_checked', 'reason': 'manifest_integrity_failed'
+                    if isinstance(exc, ValueError) else _registry_problem(exc)}
             if bundle is not None:
                 from ariadne_mark.softbinding import compatible_manifest_algorithms, inspect_recovered
                 if bundle['algorithm'] in compatible_manifest_algorithms(schemes, video=path.suffix.lower() == '.mp4'):
@@ -507,6 +563,11 @@ def _registry_recovery(path, token, schemes, registry, digest, *, trust_anchors=
                     except (ValueError, OSError, ImportError, AriadneError):
                         recovery['manifest'] = {'status': 'not_checked', 'reason': 'manifest_validation_failed'}
     return recovery
+
+
+def registry_lookup_failed(recovery):
+    """True when any lookup for this file could not be completed."""
+    return any(row.get("status") == "registry_unavailable" for row in [recovery, *(recovery.get("per_id") or [])])
 
 
 def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchors=None, tsa_trust_anchors=None):
@@ -526,7 +587,7 @@ def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchor
                 digest_value.append(hashlib.file_digest(content, "sha256").hexdigest())
         return digest_value[0]
 
-    recovery = {"status": "not_attempted"}
+    recovery = {"status": "not_attempted", **({"reason": "registry_not_configured"} if registry is None else {})}
     token = watermark.get("token")
     multiple = watermark.get("status") == "multiple_ids"
     if token and registry is not None:
@@ -537,18 +598,22 @@ def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchor
     elif multiple and registry is not None:
         # One lookup per confirmed ID, each tied to the schemes that read it.
         # No ID is chosen for the file; a single unconfirmed read is not looked up.
-        per_id, lookups = [], 0
+        # After one failed lookup the rest are not retried, so the wait stays bounded.
+        per_id, lookups, unavailable = [], 0, False
         for entry in watermark.get("ids", []):
             schemes = sorted({basis["algorithm"] for basis in entry["bases"]})
             row = {"token": entry["token"], "algorithms": schemes}
             if entry["status"] != "confirmed":
                 row.update(status="not_attempted", reason="id_not_confirmed")
+            elif unavailable:
+                row.update(status="registry_unavailable", reason="not_retried")
             elif lookups >= MAX_REGISTRY_LOOKUPS:
                 row.update(status="not_attempted", reason="lookup_limit")
             else:
                 lookups += 1
                 row.update(_registry_recovery(path, entry["token"], schemes, registry, digest,
                                               trust_anchors=trust_anchors, tsa_trust_anchors=tsa_trust_anchors))
+                unavailable = row["status"] == "registry_unavailable"
             per_id.append(row)
         recovery = {"status": "per_id", "per_id": per_id, "automatic_selection": "none"}
     signed_id_observed = None
@@ -597,6 +662,8 @@ def _verification_result(path, c2pa, watermark, *, registry, video, trust_anchor
         label += "; watermark check incomplete"
     if video and (token or multiple) and c2pa["status"] != "verified_claim":
         label += "; sampled video evidence only"
+    if registry_lookup_failed(recovery):
+        label += "; registry unavailable"
     return {"schema_version": REPORT_SCHEMA_VERSION, "label": label, "c2pa": c2pa, "watermark": watermark,
             "recovery": recovery, "token_mismatch": mismatch, "signed_id_observed": signed_id_observed}
 
@@ -614,7 +681,7 @@ def _id_evidence(observations, aggregates, *, video):
         scheme["observations"] += 1
         if isinstance(row.get("time"), (int, float)):
             scheme["times"].add(row["time"])
-    aggregate_ids = {}
+    aggregate_ids, confirming = {}, set()
     for row in aggregates:
         token = row.get("token")
         if token is None:
@@ -623,6 +690,8 @@ def _id_evidence(observations, aggregates, *, video):
         aggregate_ids.setdefault(name, set()).add(token)
         hits = found.setdefault(token, {"individual": {}, "aggregate": {}})["aggregate"]
         hits[name] = hits.get(name, 0) + 1
+        if row.get("confirms") is not False:
+            confirming.add((name, token))
     ids = []
     for token, evidence in found.items():
         bases, basis = [], None
@@ -635,16 +704,20 @@ def _id_evidence(observations, aggregates, *, video):
                               "observations": individual["observations"]})
             if hits:
                 bases.append({"algorithm": name, "basis": "aggregate", "aggregate_hits": hits,
-                              "conflicting_aggregate_ids": len(aggregate_ids[name]) > 1})
+                              "conflicting_aggregate_ids": len(aggregate_ids[name]) > 1,
+                              **({} if (name, token) in confirming else {"confirms": False})})
             if basis is None:
                 if individual and not video:
                     basis = "single_image_decode"
                 elif unique >= 2:
                     basis = "two_or_more_unique_frames_one_scheme"
-                elif hits and len(aggregate_ids[name]) == 1:
+                elif (name, token) in confirming and len(aggregate_ids[name]) == 1:
                     basis = "unambiguous_aggregate_one_scheme"
         entry = {"token": token, "status": "confirmed" if basis else "observed",
                  "confirmation_basis": basis, "bases": bases}
+        regions = sorted({row["region"] for row in observations if row.get("token") == token and row.get("region")})
+        if regions:
+            entry["regions"] = regions  # read in part of the picture, not in the full frame
         if video:
             times = sorted(set().union(*[s["times"] for s in evidence["individual"].values()]))
             entry.update(first_time_s=times[0] if times else None, last_time_s=times[-1] if times else None,
@@ -663,9 +736,15 @@ def summarize_watermarks(observations, aggregates, *, video):
     ``ids``; none is promoted to the file's ID. Confirmation counts unique
     decoded frames within one payload scheme, so a frame read twice (two
     passes or two views) is one frame, not two.
+
+    A sum marked ``confirms: False`` corrected too many bits. It is shown as
+    an unconfirmed ID only when no other ID was read, and never as a conflict.
     """
-    tokens = {row["token"] for row in [*observations, *aggregates] if row.get("token") is not None}
-    ids = _id_evidence(observations, aggregates, video=video)
+    tokens = {row["token"] for row in [*observations, *(a for a in aggregates if a.get("confirms") is not False)]
+              if row.get("token") is not None}
+    counted = [a for a in aggregates if a.get("confirms") is not False or not tokens or a.get("token") in tokens]
+    tokens = tokens or {a["token"] for a in counted if a.get("token") is not None}
+    ids = _id_evidence(observations, counted, video=video)
     result = {"status": "recovered_claim" if tokens else "not_found", "samples": observations,
               "aggregates": aggregates, "scope": "sampled_frames" if video else "whole_image"}
     if not observations:

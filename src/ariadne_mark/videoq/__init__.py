@@ -136,7 +136,9 @@ class VideoWatermarker:
         self.profile = profile
         self.profile_id = {'fast': 'fast-cpu-v2', 'resilient': 'resilient-cpu-candidate-v1',
                            'economy_5s': 'economy-5s-125ms-cpu-v1',
-                           'economy_2s': 'economy-2s-125ms-cpu-v1'}[profile]
+                           'economy_2s': 'economy-2s-125ms-cpu-v1',
+                           'economy_2s_8f': 'economy-2s-8frames-cpu-v1',
+                           'social_2s': 'social-2s-4whole-4columns-cpu-v1'}[profile]
         self.threads = threads
         self.timeout = timeout
         # Worker state lives in one holder so profile views can share it.
@@ -317,25 +319,32 @@ class VideoWatermarker:
                 rows.append({'time': timestamp, 'token': h['token']})
                 logits.append(h['logits'])
             h, _ = self._request({'op': 'aggregate', 'logits': logits}) if logits else ({'token': None}, b'')
-            return (rows, {'token': h['token']} if h['token'] else None)
+            if not h['token']:
+                return rows, None
+            from ariadne_mark.video.detection import sum_confirms
+            bits = h.get('corrected_bits')
+            return rows, {'token': h['token'], 'corrected_bits': bits, 'confirms': sum_confirms(bits)}
 
     def decode_logits(self, image):
         """Return one fresh decoder observation; no expected payload is accepted."""
         with self._lock:
             image = image.convert('RGBA')
             h, _ = self._request({'op': 'decode', 'width': image.width, 'height': image.height}, image.tobytes())
+            self.last_corrected_bits = h.get('corrected_bits')
             return h['token'], h['logits']
 
     def aggregate_logits(self, logits):
         with self._lock:
-            return self._request({'op': 'aggregate', 'logits': logits})[0].get('token')
+            h = self._request({'op': 'aggregate', 'logits': logits})[0]
+            self.last_corrected_bits = h.get('corrected_bits')
+            return h.get('token')
 
-    def scan_video(self, path, *, max_frames=2000, max_seconds=120, max_hypotheses=512):
+    def scan_video(self, path, *, max_frames=2000, max_seconds=120, max_hypotheses=512, extra_periods=(), regions=True):
         from ariadne_mark.video.detection import scan_video
         # One worker operation owns its decoder state through the complete scan.
         with self._lock:
             return scan_video(path, self, max_frames=max_frames, max_seconds=max_seconds,
-                              max_hypotheses=max_hypotheses)
+                              max_hypotheses=max_hypotheses, extra_periods=extra_periods, regions=regions)
 
     def close(self):
         """Stop the shared worker process (idempotent for every profile view)."""

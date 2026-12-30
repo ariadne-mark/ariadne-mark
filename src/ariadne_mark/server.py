@@ -14,7 +14,7 @@ import socket
 from urllib.parse import parse_qs, urlsplit, unquote
 from datetime import datetime, timezone
 import sys
-from ariadne_mark.errors import UnsupportedMedia, VerificationTimeout
+from ariadne_mark.errors import UnsupportedMedia, VerificationTimeout, WorkerFailure
 
 from importlib.resources import files
 from ariadne_mark.public_verifier import public_report, public_record, load_public_sources, FeedbackStore
@@ -170,6 +170,17 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             log_failure(status, stage, exc, self.started)
             self.respond(status, answer, **options)
 
+        def log_registry_problem(self, report):
+            """The answer stays 200 with the watermark and C2PA results, so the
+            operator would otherwise not learn that the registry is unreadable."""
+            recovery = report.get('recovery') or {}
+            for row in [recovery, *(recovery.get('per_id') or [])]:
+                if row.get('status') == 'registry_unavailable':
+                    reason = row.get('reason')
+                    log_failure(200, 'registry', WorkerFailure('Registry lookup failed', stage='registry',
+                        error=reason if reason in {'registry_busy', 'registry_error'} else 'unknown'), self.started)
+                    return
+
         def storage_full(self, exc):
             self.failed(503, 'storage', exc, {"error": "temporary_storage_full", "status": "not_checked"},
                         retry_after=RETRY_INFERENCE)
@@ -285,8 +296,12 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     self.respond(400, {"error": "invalid_asset_id"})
                     return
                 registry = getattr(sdk, 'registry', None)
+                if registry is None:
+                    # Not a statement about the ID: nothing was looked up.
+                    self.respond(503, {"status": "not_checked", "error": "registry_not_configured"})
+                    return
                 try:
-                    stored = registry.get(token) if registry is not None else None
+                    stored = registry.get(token)
                     if stored is None:
                         self.respond(404, {"status": "unknown_id"})
                     else:
@@ -474,6 +489,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     stage = 'inference'
                     report = sdk.verify(path)
                 stage = 'report'
+                self.log_registry_problem(report)
                 # Temporary files are deleted before the response is returned.
                 if content_query:
                     from ariadne_mark.softbinding import observed_algorithms
@@ -491,7 +507,11 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     from ariadne_mark.verification.media import MAX_IDS
                     matches = []
                     for token in tokens[:MAX_IDS]:
-                        bundle = registry.get_manifest(token=token, public_only=True) if registry else None
+                        try:
+                            bundle = registry.get_manifest(token=token, public_only=True) if registry else None
+                        except Exception as exc:
+                            self.failed(503, 'registry', exc, {'error': 'manifest_store_unavailable'})
+                            return
                         if (bundle and bundle['algorithm'] in observed_algorithms(watermark, token, video=path.suffix.lower() == ".mp4")
                                 and (requested_algorithm is None or bundle['algorithm'] == requested_algorithm)):
                             matches.append({'manifestId': bundle['id']})

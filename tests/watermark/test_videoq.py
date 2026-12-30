@@ -1,12 +1,19 @@
 import tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
+from PIL import Image
 from ariadne_mark.videoq import VideoWatermarker,ALGORITHM
 from ariadne_mark.verification.media import verify_file
 class NewVideoPolicyTests(unittest.TestCase):
  def test_constructor_lazy_and_profile_validation(self):
   self.assertIsNone(VideoWatermarker()._process)
   with self.assertRaises(ValueError):VideoWatermarker(profile='compliant')
+  # A3: the sampled read uses the same limit for a sum as the blind search.
+  for bits,confirms in [(0,True),(3,True),(4,False),(5,False),(None,False)]:
+   engine=VideoWatermarker();engine._load=lambda:None
+   engine._request=lambda h,*a,bits=bits:({'token':None,'logits':[0.]*100} if h['op']=='decode' else {'token':'014d123456789abc','corrected_bits':bits},b'')
+   _,total=engine.decode_frames([(Image.new('RGB',(256,256)),0.)])
+   self.assertEqual(total,{'token':'014d123456789abc','corrected_bits':bits,'confirms':confirms})
  def test_signed_new_engine_routes_and_falls_back_without_expected_id(self):
   token='014d123456789abc';sizes=[]
   class New:

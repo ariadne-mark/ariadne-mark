@@ -85,7 +85,7 @@ function render(report) {
   const search = w.search, limit = search && search.coverage_limit || {};
   const covered = typeof limit.examined_until_s === 'number' && typeof limit.video_duration_s === 'number' ? ` Checked the first ${limit.examined_until_s.toFixed(1)} s of ${limit.video_duration_s.toFixed(1)} s before the search budget ran out.` : '';
   $('search').textContent = search ? `${search.frames_decoded} frames examined. ${search.file_exhausted ? 'The scan reached the end of the file.' : search.reason === 'two_concordant_ids' ? 'Stopped after two matching ID reads; whole-video coverage is not established.' : `The search did not exhaust the file.${search.reason === 'frame_or_time_budget' ? covered : ''}`}` : 'Detection is limited to supported watermark schemes.';
-  $('interpretation').textContent = w.status === 'multiple_ids' ? 'Each ID applies only to the positions where it was read. No single source is established for the whole file.' : w.status === 'not_checked' ? 'This is an incomplete check, not evidence that the file is unmarked.' : w.status === 'single_observation' ? 'The detector saw an ID once, but could not confirm it.' : w.status === 'not_found' ? 'No supported mark was recovered. This does not establish human origin.' : w.token && c.status !== 'verified_claim' ? 'The ID is recoverable. It does not authenticate the source of this copy.' : 'Read the credential and watermark evidence separately. Neither establishes factual truth.';
+  $('interpretation').textContent = w.status === 'multiple_ids' ? 'Each ID applies only to the positions where it was read. No single source is established for the whole file.' : w.status === 'not_checked' ? 'This is an incomplete check, not evidence that the file is unmarked.' : w.status === 'single_observation' ? 'The detector found an ID, but could not confirm it.' : w.status === 'not_found' ? 'No supported mark was recovered. This does not establish human origin.' : w.token && c.status !== 'verified_claim' ? 'The ID is recoverable. It does not authenticate the source of this copy.' : 'Read the credential and watermark evidence separately. Neither establishes factual truth.';
   $('provenance').replaceChildren();
   const evidenceMessages = {valid: 'Valid', invalid: 'Invalid', not_checked: 'Not checked'};
   addField('C2PA cryptographic signature', evidenceMessages[c.signature]);
@@ -108,6 +108,10 @@ function render(report) {
   addField('Operation', record.action); addField('Created / altered', record.created_at); addField('Public asset UUID', record.asset_id);
   if (r.manifest && r.manifest.soft_binding === 'matched') addField('Recovered C2PA', `Original manifest recovered · signature ${r.manifest.signature} · file binding ${r.manifest.asset_binding}`);
   if (r.status === 'found') addField('Registry binding', r.content_binding === 'exact_registered_file' ? 'Exact registered file' : 'ID entry found; this copy’s source is not authenticated');
+  const lookups = [r, ...(r.per_id || [])].map(x => x.status);
+  if (lookups.includes('registry_unavailable')) addField('Registry lookup', 'The registry could not be read. This says nothing about whether the ID is registered.');
+  else if (lookups.includes('unknown_id')) addField('Registry lookup', 'At least one ID is not in this verifier’s registry.');
+  else if (r.reason === 'registry_not_configured' && w.token) addField('Registry lookup', 'This verifier has no registry configured.');
   const redacted = report.public_output && report.public_output.redacted_fields || [];
   $('redaction').textContent = redacted.length ? 'Some system details are withheld by this verifier’s public-output policy. Unreviewed personal or free-text metadata is not displayed.' : '';
   $('json').textContent = JSON.stringify(report, null, 2);

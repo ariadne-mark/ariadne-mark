@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import sys
 
-PROFILES = {'economy_5s', 'economy_2s', 'resilient'}
+PROFILES = {'economy_5s', 'economy_2s', 'economy_2s_8f', 'social_2s', 'resilient'}
 
 
 def load_jobs(manifest):
@@ -55,7 +55,7 @@ def load_jobs(manifest):
             raise ValueError('This example requires audio_kind=none and a silent input')
         if not video and ('video_profile' in raw or 'audio_kind' in raw):
             raise ValueError('Video options do not apply to images')
-        if raw.get('video_profile', 'economy_5s') not in PROFILES:
+        if raw.get('video_profile', 'economy_2s_8f') not in PROFILES:
             raise ValueError('Unknown video_profile')
         identifiers.add(job_id); inputs.add(source); outputs.add(destination)
         jobs.append(dict(job_id=job_id, source=source, destination=destination,

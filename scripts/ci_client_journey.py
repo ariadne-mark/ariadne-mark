@@ -101,7 +101,7 @@ for row,job in zip(accepted,manifest['jobs']):
     assert row['job_id']==job['job_id'] and row['status']=='accepted_in_private_staging'
     file=Path(row['output']);receipt=row['receipt']
     assert hashlib.sha256(file.read_bytes()).hexdigest()==receipt['sha256']
-    if file.suffix=='.mp4': assert receipt['video']['profile']==job.get('video_profile','economy_5s')
+    if file.suffix=='.mp4': assert receipt['video']['profile']==job.get('video_profile','economy_2s_8f')
     assert datetime.fromisoformat(row['verification']['c2pa']['record']['created_at'].replace('Z','+00:00')) == datetime.fromisoformat(job['generated_at'].replace('Z','+00:00'))
 # CLI failure must not overwrite even one completed output.
 before=hashlib.sha256((work/'staging/image.png').read_bytes()).hexdigest()
@@ -153,7 +153,7 @@ finally:
     stdout.close();stderr.close()
 summary=dict(status='passed',sdk_version=sdk_version,exports=9,independent_http_registry_jws=9,
     per_source_generation_times=4,profiles=['economy_5s','economy_2s','resilient'],
-    default='economy_5s',preflight_rejections=5,overwrite_refused=True,wrong_asset_report_rejected=True,
+    default='economy_2s_8f',preflight_rejections=5,overwrite_refused=True,wrong_asset_report_rejected=True,
     clean_image_negative=True,platform='Linux x86-64 CPU on owned EC2',
     scope='Engineering fixtures, dev identity, localhost HTTP; not production trust/durability/capacity qualification')
 (work/'summary.json').write_text(json.dumps(summary,indent=2)+'\n');emit('complete',**summary)

@@ -70,10 +70,10 @@ MAX_PUBLIC_PASSES = 8
 def _public_id(entry):
     """Bounded per-ID evidence: scheme, basis and observed positions only."""
     result = {k: deepcopy(entry[k]) for k in ('token', 'status', 'confirmation_basis', 'first_time_s',
-                                              'last_time_s', 'matches_signed_claim', 'reclassified') if k in entry}
+                                              'last_time_s', 'matches_signed_claim', 'reclassified', 'regions') if k in entry}
     if isinstance(entry.get('bases'), list):
         result['bases'] = [{k: b[k] for k in ('algorithm', 'basis', 'unique_frames', 'observations',
-                                               'aggregate_hits', 'conflicting_aggregate_ids') if k in b}
+                                               'aggregate_hits', 'conflicting_aggregate_ids', 'confirms') if k in b}
                            for b in entry['bases'][:MAX_PUBLIC_PASSES] if isinstance(b, dict)]
     if isinstance(entry.get('positions_s'), list):
         positions = entry['positions_s']
@@ -95,7 +95,7 @@ def _public_scope(scope):
 
 
 def _public_recovery(recovery, sources, redacted, prefix):
-    allowed = ['status', 'binding', 'content_binding', 'record_scope']
+    allowed = ['status', 'reason', 'binding', 'content_binding', 'record_scope']
     result = {k: recovery[k] for k in allowed if k in recovery}
     recovered_manifest = recovery.get('manifest', {})
     if recovered_manifest:
@@ -125,7 +125,8 @@ def public_report(report, sources=()):
         if c2pa.get('audio') in ('none', 'original', 'synthetic', 'unknown'):
             result['c2pa']['audio'] = c2pa['audio']
         known_profiles = {'fast-cpu-v1', 'fast-cpu-v2', 'fast-cpu-candidate-v1',
-                          'resilient-cpu-candidate-v1', 'economy-5s-125ms-cpu-v1', 'economy-2s-125ms-cpu-v1'}
+                          'resilient-cpu-candidate-v1', 'economy-5s-125ms-cpu-v1', 'economy-2s-125ms-cpu-v1',
+                          'economy-2s-8frames-cpu-v1', 'social-2s-4whole-4columns-cpu-v1'}
         if isinstance(c2pa.get('watermark_profile'), str) and c2pa['watermark_profile'] in known_profiles:
             result['c2pa']['watermark_profile'] = c2pa['watermark_profile']
         if c2pa.get('record'):
@@ -144,7 +145,8 @@ def public_report(report, sources=()):
         if searches:
             allowed = ['reason', 'frames_decoded', 'file_exhausted', 'hypotheses_complete',
                        'max_frames', 'max_seconds', 'cnn_passes', 'whole_video_coverage',
-                       'phase_bank', 'phase_resolution_s', 'aggregate_window_s', 'selection', 'time_range_s', 'coverage_limit']
+                       'phase_bank', 'phase_resolution_s', 'aggregate_window_s', 'selection', 'time_range_s', 'coverage_limit',
+                       'extra_regions']
             result['watermark']['search'] = {k: searches[-1][k] for k in allowed if k in searches[-1]}
         if isinstance(watermark.get('ids'), list):
             result['watermark']['ids'] = [_public_id(e) for e in watermark['ids'][:MAX_PUBLIC_IDS] if isinstance(e, dict)]

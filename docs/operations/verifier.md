@@ -42,6 +42,8 @@ Each internal failure writes one JSON line to stderr: time, HTTP status, stage
 when it ended by itself (`-9` usually means the memory limit). The kit edge logs
 its 5xx answers with time, status and duration. Neither log holds addresses,
 file names, IDs, URLs or exception messages. Read both with `docker compose logs`.
+A line with status 200 and stage `registry` means that a check was answered
+without registry recovery; its error is `registry_busy` or `registry_error`.
 
 Uploads are temporary and removed on success/failure. Anonymous feedback stores
 fixed aggregate counters. Operator proxy/host logging, retention, disclosure
@@ -73,6 +75,38 @@ on a live database. A separate WAL configuration requires sidecars or a managed
 reader snapshot. Persistent state, backup/restore, crash reconciliation and
 service availability need operator evidence. The kit tests restart persistence,
 not universal power-loss recovery or production backups.
+
+A registry failure limits recovery only. `/verify` and `ariadne verify` still
+return the watermark and C2PA results. `recovery.status` separates the cases:
+
+| `recovery.status` | Meaning |
+|---|---|
+| `found` / `unknown_id` | The lookup completed |
+| `registry_unavailable` | The registry could not be read (`registry_busy`, `registry_error`, `not_retried`); nothing is known about the ID |
+| `not_attempted`, reason `registry_not_configured` | No registry was supplied |
+| `not_attempted` | No confirmed ID to look up; see `watermark.status` |
+
+Verification waits up to 3 seconds for a locked registry, exports up to 30.
+The CLI exits 2 when a lookup failed. `/records/{id}` returns 503 in both the
+unavailable and the not-configured case. An export stops if its registry fails.
+
+## Extra read regions for video
+
+The verifier reads the full frame first. Only a completed `not_found` opens a
+second pass over fixed parts of the picture: the content without black bars,
+the central 16:9 band of a vertical file, and the central 9:16 column of
+anything wider. The regions depend on the frame alone. No claim, profile,
+registry record or expected ID chooses them.
+
+An ID from a region counts after two equal reads of that region on different
+frames. One read is not reported as an ID; it stays in
+`watermark.search.extra_regions.observed_ids`. Reads of different regions are
+never added together. Both passes share the 2,000-read and 120-second limits.
+If they run out during the second pass, `extra_regions.complete` is `false` and
+the result covers the full frame only.
+
+This helps when the whole marked picture was placed inside a larger frame. It
+does not recover a mark after the marked picture itself was cropped.
 
 Follow [production onboarding](production-onboarding.md) and retain the
 [operator record](../compliance/operator-evidence-template.md). Public TLS/DNS,

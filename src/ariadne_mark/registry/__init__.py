@@ -12,11 +12,19 @@ from ariadne_mark.watermark import valid_token
 
 
 class Registry:
-    def __init__(self, path: Path, *, read_only=False):
+    def __init__(self, path: Path, *, read_only=False, probe=True):
+        """``probe=False`` (read-only) defers every check to the first lookup.
+
+        Verification uses it: an unreadable registry then limits recovery only,
+        never the watermark and C2PA results of the same file.
+        """
         self.path = Path(path).resolve()
         self.read_only = read_only
         self._lock, self._copy = threading.Lock(), None
-        if read_only:
+        if not probe:
+            if not read_only:
+                raise ValueError('Only a read-only registry can skip its opening check')
+        elif read_only:
             with self.connect() as db:
                 db.execute("SELECT token FROM assets LIMIT 0")
         else:
@@ -36,7 +44,8 @@ class Registry:
 
     @staticmethod
     def _open(path, mode):
-        return sqlite3.connect(path.as_uri() + '?mode=' + mode, uri=True, timeout=30)
+        # A reader waits briefly for a busy database; an export keeps the long wait.
+        return sqlite3.connect(path.as_uri() + '?mode=' + mode, uri=True, timeout=3 if mode == 'ro' else 30)
 
     def _reader(self):
         db = self._open(self.path, 'ro')

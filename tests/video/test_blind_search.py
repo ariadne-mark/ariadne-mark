@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from ariadne_mark.video.detection import scan_video
 
-A = '014d123456789abc'
+A = '014d123456789abc'  # a summed ID is given as an ID (0 corrected bits) or as (ID, bits)
 B = '014d000000000001'
 
 
@@ -30,7 +30,9 @@ class BlindSearchTests(unittest.TestCase):
                 return tokens[index], [float(index + 1)] * 100
             def aggregate_logits(self, rows):
                 self_test.assertTrue(all(len(r) == 100 for r in rows))
-                return next(aggregates, None)
+                value = next(aggregates, None)
+                token, self.last_corrected_bits = value if isinstance(value, tuple) else (value, 0)
+                return token
         self_test = self
         with patch.dict('sys.modules', av=types.SimpleNamespace(open=lambda *a, **k: Container())), \
              patch('ariadne_mark.video.probe', return_value={'rotation': 0, **(info or {})}), \
@@ -76,6 +78,66 @@ class BlindSearchTests(unittest.TestCase):
         self.assertEqual(result['samples'][1]['frame'], {'stream': 0, 'pts': 1, 'time_base': '1/24'})
         self.assertEqual(result['search']['selection'], 'sequential_from_start')
         self.assertEqual(result['search']['time_range_s'], [0.0, 2 / 24])
+
+    def test_corrected_bits_of_a_single_frame_are_reported_and_never_decide(self):
+        plain, _ = self.run_scan([None, A] + [None] * 8)
+        with patch('ariadne_mark.video.detection._corrected', side_effect=lambda marker, token: {'corrected_bits': 4} if token else {}):
+            result, _ = self.run_scan([None, A] + [None] * 8)
+            pair, _ = self.run_scan([A, A] + [None] * 8)
+        self.assertEqual([row.get('corrected_bits') for row in result['samples'][:3]], [None, 4, None])
+        self.assertEqual((pair['status'], pair['token']), ('recovered_claim', A))  # two frames agree, whatever the count
+        self.assertEqual((result['status'], result['token']), (plain['status'], plain['token']))
+        self.assertNotIn('corrected_bits', plain['samples'][1])  # a decoder without the count reports nothing
+
+    def test_a_sum_confirms_with_at_most_three_corrected_bits(self):
+        for bits in range(6):
+            with self.subTest(bits=bits):
+                result, _ = self.run_scan([None] * 10, [(A, bits)])
+                strong = bits <= 3
+                self.assertEqual((result['status'], result['token']), ('recovered_claim', A) if strong else ('single_observation', None))
+                self.assertEqual(result['aggregates'], [{'token': A}] if strong else [{'token': A, 'confirms': False}])
+                self.assertEqual(result['search']['unconfirmed_summed_ids'], [] if strong else [A])
+                self.assertEqual(result['search']['aggregate_attempts'][0]['corrected_bits'], bits)
+                self.assertEqual(result['search']['observed_ids'], [A])
+
+    def test_an_unknown_number_of_corrected_bits_never_confirms(self):
+        from ariadne_mark.video.detection import sum_confirms
+        for bits in (None, True, 2.0, '1', -1):
+            self.assertFalse(sum_confirms(bits))
+            result, _ = self.run_scan([None] * 10, [(A, bits)])
+            self.assertEqual((result['status'], result['token']), ('single_observation', None))
+
+    def test_an_over_corrected_sum_never_conflicts_with_another_id(self):
+        result, _ = self.run_scan([None] * 10, [(B, 5), (A, 3)])
+        self.assertEqual((result['status'], result['token']), ('recovered_claim', A))
+        self.assertEqual(result['aggregates'], [{'token': A}])
+        self.assertEqual(result['search']['unconfirmed_summed_ids'], [B])
+        for summed in (A, B):  # neither confirms the single frame nor contradicts it
+            result, _ = self.run_scan([A] + [None] * 9, [(summed, 4)])
+            self.assertEqual((result['status'], result['token'], result['aggregates']), ('single_observation', None, []))
+            self.assertEqual(result['search']['observed_ids'], [A])
+            self.assertEqual(result['search']['unconfirmed_summed_ids'], [summed])
+
+    def test_several_over_corrected_sums_are_all_shown(self):
+        result, _ = self.run_scan([None] * 10, [(A, 4), (B, 5)])
+        self.assertEqual((result['status'], result['token']), ('multiple_ids', None))
+        self.assertEqual(result['aggregates'], [{'token': t, 'confirms': False} for t in sorted([A, B])])
+
+    def test_the_same_id_with_a_small_correction_elsewhere_is_confirmed(self):
+        result, _ = self.run_scan([None] * 10, [(A, 5), (A, 2)])
+        self.assertEqual((result['status'], result['token']), ('recovered_claim', A))
+        self.assertEqual(result['search']['unconfirmed_summed_ids'], [])
+
+    def test_an_over_corrected_sum_does_not_complete_a_partial_search(self):
+        result, _ = self.run_scan([None] * 20, [(A, 5)], max_hypotheses=1)
+        self.assertEqual((result['status'], result['token']), ('not_checked', None))
+
+    def test_corrected_bits_come_from_the_read_that_gave_the_id(self):
+        from ariadne_mark.video.detection import _corrected
+        marker = types.SimpleNamespace(last_corrected_bits=0)
+        self.assertEqual(_corrected(marker, A), {'corrected_bits': 0})
+        self.assertEqual(_corrected(marker, None), {})
+        self.assertEqual(_corrected(object(), A), {})
 
     def test_budgets_cannot_turn_a_partial_search_into_absence(self):
         result, calls = self.run_scan([None] * 20, max_frames=5)

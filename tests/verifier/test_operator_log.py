@@ -78,6 +78,27 @@ class OperatorLogTests(unittest.TestCase):
         status, _, log = self.ask(sdk, body=None, path='/records/014d123456789abc', method='GET')
         self.assertEqual((status, log[0]['stage'], log[0]['error']), (503, 'registry', 'OSError'))
 
+    def test_a_check_without_the_registry_is_answered_and_logged_once(self):
+        for recovery, reason in (({'status': 'registry_unavailable', 'reason': 'registry_busy'}, 'registry_busy'),
+                                 ({'status': 'per_id', 'per_id': [{'status': 'registry_unavailable', 'reason': 'another_code'},
+                                                                 {'status': 'registry_unavailable', 'reason': 'not_retried'}]}, 'unknown'),
+                                 ({'status': 'not_attempted'}, None)):
+            with self.subTest(reason):
+                report = {'label': 'x', 'c2pa': {'status': 'not_found'}, 'watermark': {'status': 'not_found'}, 'recovery': recovery}
+                sdk = type('SDK', (), {'verify': lambda self, path: report})()
+                status, _, log = self.ask(sdk)
+                self.assertEqual((status, [(r['status'], r['stage'], r['error']) for r in log]),
+                                 (200, [(200, 'registry', reason)] if reason else []))
+
+    def test_a_failed_manifest_lookup_after_a_content_check_is_logged(self):
+        class Registry:
+            def get_manifest(self, **query): raise OSError(SECRET)
+        report = {'watermark': {'status': 'recovered_claim', 'token': '014d123456789abc'}}
+        sdk = type('SDK', (), {'verify': lambda self, path: report, 'registry': Registry()})()
+        status, answer, log = self.ask(sdk, path='/matches/byContent?format=png', public_manifests=True)
+        self.assertEqual((status, answer), (503, {'error': 'manifest_store_unavailable'}))
+        self.assertEqual([(r['stage'], r['error']) for r in log], [('registry', 'OSError')])
+
     @unittest.skipUnless(os.name == 'posix', 'qualified worker isolation is POSIX')
     def test_worker_failures_name_their_stage(self):
         cases = {

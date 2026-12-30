@@ -140,6 +140,7 @@ class VideoTests(unittest.TestCase):
         make('timecode.mp4', '320x256', '-timecode', '00:00:00:00')
         add_subtitles(cls.path / 'plain.mp4', cls.path / 'subs.mp4')
         make('wide.mp4', '2560x1440')
+        add_subtitles(cls.path / 'wide.mp4', cls.path / 'wide-subs.mp4')
         make('huge.mp4', '4200x512')
 
     def scan(self, name):
@@ -158,9 +159,15 @@ class VideoTests(unittest.TestCase):
                 self.assertEqual(result['search']['normalization'], ['other_streams_ignored'])
 
     def test_a_wide_video_is_reduced_to_the_export_limit(self):
-        result, sizes = self.scan('wide.mp4')
-        self.assertEqual((result['status'], sizes), ('not_found', {(1920, 1080)}))
-        self.assertEqual(result['search']['normalization'], ['frames_reduced_to_1920'])
+        # The second pass over fixed regions reads the same reduced frames and
+        # accepts the same added tracks as the first one.
+        for name, notes in (('wide.mp4', []), ('wide-subs.mp4', ['other_streams_ignored'])):
+            with self.subTest(name):
+                result, sizes = self.scan(name)
+                self.assertEqual((result['status'], sizes), ('not_found', {(1920, 1080), (608, 1080)}))
+                self.assertEqual(result['search']['normalization'], ['frames_reduced_to_1920', *notes])
+                self.assertEqual([r['box'] for r in result['search']['extra_regions']['regions']], [[656, 0, 1264, 1080]])
+                self.assertTrue(result['search']['extra_regions']['complete'])
 
     def test_a_supported_video_is_not_changed(self):
         result, sizes = self.scan('plain.mp4')
