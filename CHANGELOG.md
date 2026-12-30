@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed video verification in the video-only install (`ariadne setup video`): the black-bar search needed NumPy, so every video came back `not_checked`.
 - Verifier: a check waits for the model instead of getting 429 at once. One client gets no second turn in a row while another waits, the wait ends after 400 seconds, and lookups no longer share slots with checks. Existing kits need `kit render` and the new `kit-proxy.conf`.
 - Video export: new presets `economy_2s_8f` (the first eight frames of every 2 s, now the default) and `social_2s`; `economy_5s`, `economy_2s` and `resilient` remain available.
 - Video search: an ID that was found only by adding frames confirms with at most 3 corrected bits; one that needed 4 or 5 is shown as unconfirmed and never makes a conflict.

@@ -93,30 +93,26 @@ class Borders:
     MIN_SHARE = .02     # a bar thinner than 2 % of the side is not worth another pass
 
     def __init__(self):
-        self.frames, self.size, self.rows, self.columns = 0, None, None, None
+        self.frames, self.size, self.brightest = 0, None, None
 
     def add(self, image):
-        import numpy as np
-        luma = np.asarray(image.convert("L").reduce(4))
-        rows, columns = luma.max(axis=1), luma.max(axis=0)
+        # Pillow only: the video-only install has no NumPy.
+        from PIL import ImageChops
+        luma = image.convert("L").reduce(4)
         if self.size not in (None, image.size):
-            self.frames, self.rows = 0, None    # a changing frame size has no stable bars
+            self.frames, self.brightest = 0, None    # a changing frame size has no stable bars
         self.size, self.frames = image.size, self.frames + 1
-        self.rows = rows if self.rows is None else np.maximum(self.rows, rows)
-        self.columns = columns if self.rows is rows else np.maximum(self.columns, columns)
+        self.brightest = luma if self.brightest is None else ImageChops.lighter(self.brightest, luma)
 
     def box(self):
         """Content box in pixels, or None when there are no stable bars."""
         if self.frames < self.MIN_FRAMES:
             return None
         width, height = self.size
-        edges = []
-        for lit, side in ((self.columns > self.LEVEL, width), (self.rows > self.LEVEL, height)):
-            where = lit.nonzero()[0]
-            if not len(where):
-                return None
-            edges.append((min(int(where[0]) * 4, side), min((int(where[-1]) + 1) * 4, side)))
-        (x0, x1), (y0, y1) = edges
+        lit = self.brightest.point([255 * (level > self.LEVEL) for level in range(256)]).getbbox()
+        if lit is None:
+            return None
+        x0, y0, x1, y1 = (min(edge * 4, side) for edge, side in zip(lit, (width, height, width, height)))
         if max((width - x1 + x0) / width, (height - y1 + y0) / height) < self.MIN_SHARE:
             return None
         return x0, y0, x1, y1

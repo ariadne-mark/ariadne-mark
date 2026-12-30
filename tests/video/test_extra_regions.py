@@ -1,4 +1,5 @@
 """Second-chance regions: geometry, two-frame rule, shared budget, unchanged first pass."""
+import sys
 import types
 import unittest
 from fractions import Fraction
@@ -67,6 +68,14 @@ class GeometryTests(unittest.TestCase):
             dark.add(Image.new('RGB', (720, 1280)))
         self.assertIsNone(dark.box())
         self.assertIsNone(Borders().box())
+
+    def test_bars_are_found_without_numpy(self):
+        # `ariadne setup video` installs Pillow but no NumPy.
+        borders = Borders()
+        with patch.dict(sys.modules, {'numpy': None}):
+            for _ in range(3):
+                borders.add(barred((1280, 720), (160, 0, 1120, 720)))
+            self.assertEqual(borders.box(), (160, 0, 1120, 720))
 
 
 class ScanTests(unittest.TestCase):
