@@ -135,8 +135,8 @@ $('verify-form').addEventListener('submit', async event => {
   if (limits && file.size > limits.max_upload_bytes) { $('progress').textContent = 'This file exceeds the verifier’s upload limit.'; return; }
   mediaKind = ext === 'mp4' ? 'video' : 'image';
   controller = new AbortController(); const active = controller;
-  const timer = setTimeout(() => active.abort(), 330000);
-  $('check').disabled = true; $('cancel').hidden = false; $('progress').textContent = 'Uploading and checking… Video checks can take longer.';
+  const timer = setTimeout(() => active.abort(), 720000);
+  $('check').disabled = true; $('cancel').hidden = false; $('progress').textContent = 'Uploading and checking… Files are checked one at a time, so yours may wait for others first. Video checks can take several minutes.';
   $('result').hidden = true; lastReport = null;
   $('feedback-status').textContent = ''; document.querySelectorAll('.feedback').forEach(b => b.disabled = false);
   try {

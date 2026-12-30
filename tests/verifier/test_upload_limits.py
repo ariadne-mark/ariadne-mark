@@ -51,7 +51,6 @@ class RetryAfterTests(unittest.TestCase):
             try:
                 time.sleep(.1)
                 self.assert_busy(service.post())
-                self.assert_busy(service.post('/matches/byBinding', b'{}'))
             finally:
                 slow.close()
 
@@ -60,7 +59,7 @@ class RetryAfterTests(unittest.TestCase):
         def verify(self, path):
             started.set(); finish.wait(5)
             return {'label': 'ok'}
-        with Service(verify) as service:
+        with Service(verify, queue_wait=.2) as service:
             first = threading.Thread(target=service.post)
             first.start()
             try:

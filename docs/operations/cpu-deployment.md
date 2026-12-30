@@ -34,7 +34,8 @@ final media publication. Reconcile those orphans, retries and idempotency at the
 application level. Earlier successful batch jobs remain committed if a later
 job fails. Do not serve the adjacent private staging directory recursively.
 
-The public verifier has one inference slot and no queue; upload bounds and
+The public verifier checks one file at a time with a short bounded
+[queue](verifier.md#limits-and-persistence); upload bounds and
 inference bounds are separate. Negative scans can be expensive. Size public
 capacity from actual workloads, and keep keys/registry permissions isolated.
 See [operations](verifier.md) and [production onboarding](production-onboarding.md).

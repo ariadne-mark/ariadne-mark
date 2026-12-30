@@ -19,7 +19,7 @@
     "/verify": {
       "post": {
         "summary": "Inspect a local upload without an account",
-        "description": "C2PA and supported Ariadne watermark schemes only. Returns a compact public report, not a universal AI-origin verdict. Files are deleted before response. Search exhaustion due to a budget is not an absence result. When configured, signed_report is an Ed25519 compact JWS over the public result, exact asset SHA256/size/type, verifier ID and verification time.",
+        "description": "C2PA and supported Ariadne watermark schemes only. Returns a compact public report, not a universal AI-origin verdict. Files are deleted before response. Checks run one at a time: the request stays open while it waits for its turn, up to 400 seconds by default, so use a client timeout of at least 10 minutes. Closing the connection gives up the place. Search exhaustion due to a budget is not an absence result. When configured, signed_report is an Ed25519 compact JWS over the public result, exact asset SHA256/size/type, verifier ID and verification time.",
         "parameters": [
           {
             "name": "format",
@@ -67,7 +67,7 @@
             "description": "Internal verifier failure; not_checked, never a statement about the file"
           },
           "429": {
-            "description": "Upload or inference capacity busy",
+            "description": "All upload slots are taken (upload_slots_busy), or the check waited too long for its turn (verifier_busy)",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before the next attempt",

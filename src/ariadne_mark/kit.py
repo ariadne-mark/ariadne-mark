@@ -153,8 +153,9 @@ def _nginx(config):
     route = 'include /etc/nginx/kit-proxy.conf;'
     if config['mode'] == 'production':
         route = ('return 308 ' + config['verifier_url'] + '$request_uri;') if config['verifier_url'] else 'return 503;'
+    from ariadne_mark.server import QUEUE_WAIT
     return (raw.replace('@@HTTP_ROUTE@@', route).replace('@@MAX_UPLOAD_MB@@', str(config['max_upload_mb']))
-            .replace('@@PROXY_TIMEOUT@@', str(config['verification_timeout'] + 10)))
+            .replace('@@PROXY_TIMEOUT@@', str(QUEUE_WAIT + config['verification_timeout'] + 10)))
 
 
 # Verifier memory without /tmp: the 3 GiB limit less the former 512 MiB tmpfs.

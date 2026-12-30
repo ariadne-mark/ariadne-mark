@@ -97,7 +97,7 @@ class KitTests(unittest.TestCase):
         self.write('config/kit.json', config)
         kit.render(self.root)
         self.assertIn('client_max_body_size 10m;', (self.root / 'nginx.conf').read_text())
-        self.assertIn('proxy_read_timeout 250s;', (self.root / 'nginx.conf').read_text())
+        self.assertIn('proxy_read_timeout 650s;', (self.root / 'nginx.conf').read_text())
 
     def test_future_second_job_fails_before_any_export(self):
         from datetime import datetime, timedelta, timezone

@@ -5,6 +5,7 @@ import errno
 import json
 import hashlib
 import io
+import select
 import shutil
 from pathlib import Path
 import tempfile
@@ -34,6 +35,62 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
 # Seconds a refused client should wait: an upload slot frees within seconds,
 # the single inference slot only after a whole check.
 RETRY_SLOT, RETRY_INFERENCE = 10, 30
+
+# Longest wait for the model, in seconds: three checks of a full 120-second
+# video search ahead of this one. Proxies must wait longer than this plus the
+# verification deadline.
+QUEUE_WAIT = 400
+
+# Set by the edge: one of 100 groups that a client address falls into. It only
+# orders the queue in memory; the address itself never reaches this service.
+CLIENT_GROUP = 'X-Ariadne-Client-Group'
+
+
+class _InferenceQueue:
+    """One check at a time, first come first served, with one exception: a
+    client group gets no second turn in a row while another group waits.
+
+    The open request is the place in the queue. The upload slots bound its
+    length, and a client that hangs up gives its place away.
+    """
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._waiting, self._busy, self._last = [], False, None
+
+    def _next(self):
+        return next((t for t in self._waiting if t['group'] != self._last), self._waiting[0])
+
+    def enter(self, group, seconds, connection):
+        """True when it is this check's turn, False when the wait was too long."""
+        ticket, deadline = {'group': group}, time.monotonic() + seconds
+        with self._changed:
+            self._waiting.append(ticket)
+            try:
+                while self._busy or self._next() is not ticket:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        return False
+                    self._changed.wait(min(left, .5))
+                    if _hung_up(connection):
+                        raise ConnectionAbortedError('client_left_the_queue')
+                self._busy, self._last = True, group
+                return True
+            finally:
+                self._waiting[:] = [t for t in self._waiting if t is not ticket]
+                self._changed.notify_all()
+
+    def leave(self):
+        with self._changed:
+            self._busy = False
+            self._changed.notify_all()
+
+
+def _hung_up(connection):
+    """The whole request was read, so readable without data means closed."""
+    try:
+        return bool(select.select([connection], [], [], 0)[0]) and not connection.recv(1, socket.MSG_PEEK)
+    except (OSError, ValueError):
+        return True
 
 
 # Kept free in the temporary directory beyond the promised uploads.
@@ -130,7 +187,7 @@ class _DeadlineReader(io.RawIOBase):
 def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback_url=None,
                 upload_timeout=120, upload_slots=4, production=False, header_timeout=10,
                 public_sources=None, feedback_db=None, report_signer=None, public_manifests=False,
-                min_upload_rate=32 * 1024, rate_grace=5, rate_window=5):
+                min_upload_rate=32 * 1024, rate_grace=5, rate_window=5, queue_wait=QUEUE_WAIT):
     if not 1 <= max_upload_mb <= 512:
         raise ValueError("max_upload_mb must be between 1 and 512")
     if feedback_url and urlsplit(feedback_url).scheme not in {"https", "http"}:
@@ -139,6 +196,8 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
         raise ValueError("Invalid upload deadline or slots")
     if min_upload_rate < 0 or rate_grace < 0 or rate_window <= 0:
         raise ValueError("Invalid minimum upload rate")
+    if not 0 < queue_wait <= 3600:
+        raise ValueError("Invalid queue wait")
     if production:
         if not getattr(sdk, "trust_anchors", None):
             raise ValueError("Production verification requires configured trust anchors")
@@ -150,8 +209,11 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
         raise ValueError('public_manifests must be a boolean')
     sources = load_public_sources(public_sources)
     feedback = FeedbackStore(feedback_db) if feedback_db is not None else None
-    gate = threading.BoundedSemaphore(1)
+    inference = _InferenceQueue()
     uploads = threading.BoundedSemaphore(upload_slots)
+    # Lookups and feedback are small and end within seconds. Checks that wait
+    # for the model keep their upload slots and must not block them.
+    small_requests = threading.BoundedSemaphore(upload_slots)
     space = _TemporarySpace()
     limit = max_upload_mb * 1024 * 1024
 
@@ -337,7 +399,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                 query = parse_qs(url.query, strict_parsing=True)
                 if set(query) - {'maxResults'} or any(len(v) != 1 for v in query.values()):
                     raise ValueError('Invalid query parameters')
-                acquired = uploads.acquire(blocking=False)
+                acquired = small_requests.acquire(blocking=False)
                 if not acquired:
                     self.respond(429, {'error': 'upload_slots_busy'})
                     return
@@ -363,7 +425,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                 self.respond(408, {'error': 'query_timeout'})
             finally:
                 if acquired:
-                    uploads.release()
+                    small_requests.release()
 
         def receive_feedback(self):
             if feedback is None:
@@ -375,7 +437,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                 if not 0 < length <= 2048 or self.headers.get('Transfer-Encoding'):
                     self.respond(413, {"error": "invalid_feedback_size"})
                     return
-                acquired = uploads.acquire(blocking=False)
+                acquired = small_requests.acquire(blocking=False)
                 if not acquired:
                     self.respond(429, {"error": "upload_slots_busy"})
                     return
@@ -400,7 +462,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                 self.failed(503, 'feedback', exc, {"error": "feedback_unavailable"})
             finally:
                 if acquired:
-                    uploads.release()
+                    small_requests.release()
 
         def do_POST(self):
             url = urlsplit(self.path)
@@ -482,7 +544,10 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                                 minimum.add(len(chunk))
                     # Slow senders consume a bounded upload slot, never the
                     # model's only inference slot.
-                    inference_acquired = gate.acquire(blocking=False)
+                    stage = 'queue'
+                    group = self.headers.get(CLIENT_GROUP, '')
+                    inference_acquired = inference.enter(group if group.isdecimal() and len(group) <= 3 else '',
+                                                         queue_wait, self.connection)
                     if not inference_acquired:
                         self.respond(429, {"error": "verifier_busy"}, retry_after=RETRY_INFERENCE)
                         return
@@ -552,7 +617,7 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
             finally:
                 space.settle(unwritten)
                 if inference_acquired:
-                    gate.release()
+                    inference.leave()
                 uploads.release()
 
     class Server(ThreadingHTTPServer):

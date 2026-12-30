@@ -37,7 +37,7 @@ negative/incomplete. Full manifest publication is off by default and needs
 explicit per-record review/opt-in; see [recovery API](c2pa-recovery.md).
 
 Each internal failure writes one JSON line to stderr: time, HTTP status, stage
-(`upload`, `inference`, `worker_start`, `worker_channel`, `worker`, `report`,
+(`upload`, `queue`, `inference`, `worker_start`, `worker_channel`, `worker`, `report`,
 `registry` or `feedback`), exception class, duration and the worker's exit status
 when it ended by itself (`-9` usually means the memory limit). The kit edge logs
 its 5xx answers with time, status and duration. Neither log holds addresses,
@@ -54,14 +54,33 @@ single-operator, not a multi-tenant storage isolation product.
 
 Standalone application/export ceiling: 512 MiB. Generated kit TLS edge default:
 128 MiB; configure a larger or narrower product scope consistently and render
-updated config. The verifier has four upload slots, one inference slot and no
-queue. The kit edge lets one address hold two upload slots. An upload must keep
+updated config. The verifier has four upload slots and checks one file at a
+time. An upload must keep
 at least 32 KiB/s after its first five seconds, or it ends with 408
 `upload_too_slow` about ten seconds after it started. Busy requests return 429
 with `Retry-After`; an internal failure is 503 and a deadline 504, both
 `not_checked`. Unsupported content and exhausted scans
 are not successful negatives. Do not promise throughput from a single positive
 scan. Configure and validate capacity for the actual deployment.
+
+A check that finds the model busy waits for its turn with its request open. The
+order is first come, first served, except that one client gets no second turn in
+a row while another client waits. A check that waited 400 seconds gets 429
+`verifier_busy`; a client that closes the connection gives up its place. A check
+keeps its upload slot while it waits, so at most three wait, and further uploads
+get 429 `upload_slots_busy`. The kit edge lets one address hold two slots.
+Record lookups and feedback do not wait for checks.
+
+The edge tells clients apart by a number from 0 to 99 that it derives from the
+address (`X-Ariadne-Client-Group`). The verifier keeps it in memory for the
+order only and never receives or logs the address. Two clients with the same
+number, or requests without it, are served in order of arrival. Users behind one
+shared address count as one client.
+
+Every proxy in front must wait longer than 400 seconds plus the verification
+deadline. `kit render` writes that value for the kit edge; run it for an existing
+kit and copy the new `kit-proxy.conf` at the same time. A public edge with a
+shorter timeout ends waiting checks early.
 
 The verifier needs temporary space for four uploads of the largest allowed size
 plus 64 MiB. `kit init` and `kit render` derive the `/tmp` size and the memory

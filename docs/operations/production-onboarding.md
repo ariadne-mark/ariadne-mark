@@ -125,7 +125,7 @@ fallback. These operator checks are not automatically performed by `kit check`.
 
 Back up registry/config and protect keys; rehearse restore in staging. Monitor
 capacity, TLS expiry, failed exports and incomplete scans. The reference verifier
-has one inference slot and no queue: load behavior needs an operator-specific
+checks one file at a time and lets at most three wait: load behavior needs an operator-specific
 plan. Review proxy/host logs and publish actual operator privacy/contact details.
 Review anonymous feedback and documented failures. Plan key/report-key rotation,
 revocation and backward detection of earlier formats.
