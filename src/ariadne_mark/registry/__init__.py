@@ -52,7 +52,7 @@ class Registry:
         try:
             db.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()
             return db
-        except sqlite3.OperationalError as exc:
+        except sqlite3.Error as exc:  # a damaged file raises DatabaseError
             db.close()
             # A writer was killed during its commit. SQLite must roll its
             # journal back first, and a read-only reader is not allowed to.

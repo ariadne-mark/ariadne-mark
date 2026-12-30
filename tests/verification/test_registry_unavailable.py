@@ -126,6 +126,23 @@ class RegistryTests(unittest.TestCase):
             with self.subTest(case), tempfile.TemporaryDirectory() as folder, self.assertRaises(sqlite3.Error):
                 Registry(broken(folder, case), read_only=True)
 
+    def test_a_failed_read_closes_its_connection(self):
+        opened, original = [], Registry._open
+
+        def tracked(path, mode):
+            opened.append(original(path, mode))
+            return opened[-1]
+        for case in CASES[1:]:
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                registry = Registry(broken(folder, case), read_only=True, probe=False)
+                opened.clear()
+                with patch.object(Registry, '_open', staticmethod(tracked)), self.assertRaises(sqlite3.Error):
+                    registry.get(A)
+                self.assertTrue(opened)
+                for db in opened:
+                    with self.assertRaisesRegex(sqlite3.ProgrammingError, 'closed'):
+                        db.execute('SELECT 1')
+
 
 class CliTests(unittest.TestCase):
     def call(self, *arguments, report=None):
