@@ -1,3 +1,4 @@
+import importlib.util
 import unittest
 from fractions import Fraction
 
@@ -46,6 +47,7 @@ class EconomyPolicyTests(unittest.TestCase):
                 rows.append(selector.in_columns())
             self.assertEqual([i for i, x in enumerate(rows) if x], [4, 5, 6, 7, *(2 * fps + k for k in (4, 5, 6, 7))])
 
+    @unittest.skipUnless(importlib.util.find_spec('PIL'), 'requires Pillow')
     def test_columns_are_marked_one_by_one_and_leave_the_rest_alone(self):
         from PIL import Image
         from ariadne_mark.errors import AriadneError

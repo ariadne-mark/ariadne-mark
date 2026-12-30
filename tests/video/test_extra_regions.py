@@ -6,9 +6,12 @@ from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image
-
 from ariadne_mark.video.detection import Borders, extra_regions, scan_video
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 A = '014d123456789abc'
 B = '014d000000000001'
@@ -56,6 +59,7 @@ class GeometryTests(unittest.TestCase):
     def test_bars_that_equal_the_central_band_are_read_once(self):
         self.assertEqual([n for n, _ in extra_regions((720, 1280), (0, 436, 720, 844))], ['content_without_bars'])
 
+    @unittest.skipUnless(Image, 'requires Pillow')
     def test_only_bars_stable_in_every_frame_count(self):
         borders = Borders()
         for _ in range(3):
@@ -69,6 +73,7 @@ class GeometryTests(unittest.TestCase):
         self.assertIsNone(dark.box())
         self.assertIsNone(Borders().box())
 
+    @unittest.skipUnless(Image, 'requires Pillow')
     def test_bars_are_found_without_numpy(self):
         # `ariadne setup video` installs Pillow but no NumPy.
         borders = Borders()
@@ -78,8 +83,9 @@ class GeometryTests(unittest.TestCase):
             self.assertEqual(borders.box(), (160, 0, 1120, 720))
 
 
+@unittest.skipUnless(Image, 'requires Pillow')
 class ScanTests(unittest.TestCase):
-    PLAIN = [Image.new('RGB', (720, 1280), (128, 128, 128))] * 6
+    PLAIN = [Image.new('RGB', (720, 1280), (128, 128, 128))] * 6 if Image else []
 
     def test_a_readable_full_frame_never_opens_a_region(self):
         result, calls = scan(self.PLAIN, lambda size, n: A)

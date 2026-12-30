@@ -1,4 +1,5 @@
 """The page names the watermark search limit when a video is chosen, before the upload."""
+from importlib.resources import files
 import json
 from pathlib import Path
 import shutil
@@ -134,7 +135,7 @@ class VideoLimitHealthTests(unittest.TestCase):
         self.assertEqual(search, SEARCH)
 
     def test_page_has_a_place_for_the_notice(self):
-        page = (ROOT / 'src/ariadne_mark/verifier_assets/index.html').read_text()
+        page = files('ariadne_mark').joinpath('verifier_assets', 'index.html').read_text()
         self.assertIn('id="video-limit" role="status"', page)
 
 

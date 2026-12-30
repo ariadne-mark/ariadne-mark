@@ -12,6 +12,7 @@ import unittest
 from ariadne_mark.server import make_server
 
 GROUP = 'X-Ariadne-Client-Group'
+REFERENCE = Path(__file__).parents[2] / 'apps/verifier/nginx.conf'
 
 
 class Service:
@@ -154,13 +155,16 @@ class ConfigurationTests(unittest.TestCase):
             if line.strip().startswith('proxy_set_header'):
                 self.assertNotIn('addr', line)
 
-    def test_proxies_and_the_page_outlast_the_wait_and_the_check(self):
+    @unittest.skipUnless(REFERENCE.is_file(), 'requires the source tree')
+    def test_the_reference_proxy_outlasts_the_wait_and_the_check(self):
+        from ariadne_mark.server import QUEUE_WAIT
+        self.assertGreater(int(re.search(r'proxy_read_timeout (\d+)s', REFERENCE.read_text()).group(1)), QUEUE_WAIT + 180)
+
+    def test_the_kit_proxy_and_the_page_outlast_the_wait_and_the_check(self):
         from ariadne_mark.kit import _nginx
         from ariadne_mark.server import QUEUE_WAIT
         rendered = _nginx({'mode': 'development', 'max_upload_mb': 128, 'verification_timeout': 180})
         self.assertGreater(int(re.search(r'proxy_read_timeout (\d+)s', rendered).group(1)), QUEUE_WAIT + 180)
-        reference = Path(__file__).parents[2] / 'apps/verifier/nginx.conf'
-        self.assertGreater(int(re.search(r'proxy_read_timeout (\d+)s', reference.read_text()).group(1)), QUEUE_WAIT + 180)
         page = files('ariadne_mark').joinpath('verifier_assets', 'app.js').read_text()
         self.assertGreater(int(re.search(r'active\.abort\(\), (\d+)\)', page).group(1)), 1000 * (120 + QUEUE_WAIT + 180))
 
