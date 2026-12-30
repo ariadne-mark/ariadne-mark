@@ -105,6 +105,11 @@ never added together. Both passes share the 2,000-read and 120-second limits.
 If they run out during the second pass, `extra_regions.complete` is `false` and
 the result covers the full frame only.
 
+The second pass makes an unmarked file slower. A 10-second unmarked clip at
+30 fps took 67 s at 720p and 82 s at 1080p on two CPU cores, against 36 s and
+45–49 s without it (one clip per size, 2026-12-30). The longest clip that still
+gets a complete full-frame answer did not change.
+
 This helps when the whole marked picture was placed inside a larger frame. It
 does not recover a mark after the marked picture itself was cropped.
 
