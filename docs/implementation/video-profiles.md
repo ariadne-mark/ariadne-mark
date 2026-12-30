@@ -80,6 +80,11 @@ ends at 67 s for 30 fps, on any hardware. A marked video is not affected while
 its mark is found within the examined part. `search.coverage_limit` reports the
 video duration, the examined part and what the frame budget can cover.
 
+The verifier page says this before the upload. It reads the length and frame
+count from the MP4 header in the browser and names the part that the search is
+expected to cover. `/health` carries the numbers in `video_search`; its
+`measured_frames` are the two-core values above, so a slower server covers less.
+
 A lone ID without aggregate confirmation is `single_observation`, not a
 confirmed claim. A recovered ID describes observed watermark evidence; early stopping does not
 establish full-video coverage or cryptographic source authentication. Candidate

@@ -8,7 +8,7 @@
   "paths": {
     "/health": {
       "get": {
-        "summary": "Read capabilities and upload limit",
+        "summary": "Read capabilities, upload limit and video search limits (video_search.measured_frames: frames of an unmarked video searched within max_seconds on a server with cpu_cores cores)",
         "responses": {
           "200": {
             "description": "Service configuration; readiness is not a legal determination"

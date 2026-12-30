@@ -15,6 +15,58 @@ async function getHealth() {
     limits = await response.json();
     $('file-help').textContent = `JPEG, PNG or supported SDR MP4 · up to ${Math.floor(limits.max_upload_bytes / 1048576)} MiB.`;
   } catch (_) { $('file-help').textContent = 'JPEG, PNG or supported SDR MP4. Service status is unavailable.'; }
+  await showVideoLimit();
+}
+function* boxes(view, from, to) {
+  while (from + 8 <= to) {
+    let size = view.getUint32(from), head = 8;
+    const type = String.fromCharCode(...[4, 5, 6, 7].map(i => view.getUint8(from + i)));
+    if (size === 1) { size = Number(view.getBigUint64(from + 8)); head = 16; } else if (size === 0) size = to - from;
+    if (size < head || from + size > to) throw Error('box');
+    yield {type, start: from + head, end: from + size}; from += size;
+  }
+}
+// Length, size and frame count from the MP4 header, read in the browser. Nothing is uploaded.
+async function videoFacts(file) {
+  const read = async (from, size) => new DataView(await file.slice(from, from + size).arrayBuffer());
+  let moov = null;
+  for (let at = 0, n = 0; !moov && n < 1000; n++) {
+    const head = await read(at, 16), large = head.getUint32(0) === 1;
+    const size = large ? Number(head.getBigUint64(8)) : head.getUint32(0) || file.size - at;
+    if (String.fromCharCode(...[4, 5, 6, 7].map(i => head.getUint8(i))) === 'moov') {
+      if (size > 33554432) throw Error('header size');
+      moov = await read(at + (large ? 16 : 8), size - (large ? 16 : 8));
+    } else if (size < 8) throw Error('box');
+    at += size;
+  }
+  for (const trak of boxes(moov, 0, moov.byteLength)) {
+    if (trak.type !== 'trak') continue;
+    const found = {}, walk = (from, to) => { for (const b of boxes(moov, from, to)) { found[b.type] = b; if (['mdia', 'minf', 'stbl'].includes(b.type)) walk(b.start, b.end); } };
+    walk(trak.start, trak.end);
+    if (moov.getUint32(found.hdlr.start + 8) !== 0x76696465) continue; // 'vide'
+    const scale = moov.getUint32(found.mdhd.start + (moov.getUint8(found.mdhd.start) ? 20 : 12));
+    let frames = 0, ticks = 0;
+    for (let i = 0, at = found.stts.start + 8; i < moov.getUint32(found.stts.start + 4); i++, at += 8) {
+      frames += moov.getUint32(at); ticks += moov.getUint32(at) * moov.getUint32(at + 4);
+    }
+    if (!frames || !ticks || !scale) throw Error('no frame table');
+    return {frames, seconds: ticks / scale, side: Math.max(moov.getUint32(found.tkhd.end - 8), moov.getUint32(found.tkhd.end - 4)) / 65536};
+  }
+  throw Error('no video track');
+}
+async function showVideoLimit() {
+  const file = ($('file').files || [])[0], search = limits && limits.video_search;
+  let text = '';
+  if (file && file.name.toLowerCase().endsWith('.mp4') && search && search.measured_frames) {
+    const why = `it stops after ${search.max_seconds} s of work or ${search.max_frames} frames`;
+    const result = 'If no mark is found there, the watermark answer will be “Check incomplete or unavailable”. The C2PA credential is checked either way.';
+    try {
+      const video = await videoFacts(file);
+      const covered = Math.min(search.max_frames, search.measured_frames[video.side > 1280 ? '1080p' : '720p']);
+      if (video.frames > covered) text = `This video is ${Math.round(video.seconds)} s long. The watermark search covers about its first ${Math.round(video.seconds * covered / video.frames)} s on a server with ${search.measured_frames.cpu_cores} CPU cores: ${why}. ${result}`;
+    } catch (_) { text = `A long video may be checked only in part. The watermark search starts at the beginning, and ${why}. ${result}`; }
+  }
+  if (file === ($('file').files || [])[0]) $('video-limit').textContent = text;
 }
 function addField(label, value) {
   if (value === undefined || value === null || value === '') return;
@@ -97,6 +149,7 @@ $('verify-form').addEventListener('submit', async event => {
     $('feedback').hidden = !(limits && limits.feedback_enabled);
   }
 });
+$('file').addEventListener('change', showVideoLimit);
 $('cancel').addEventListener('click', () => controller && controller.abort());
 $('download').addEventListener('click', () => {
   if (!lastReport) return;

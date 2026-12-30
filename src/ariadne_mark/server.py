@@ -274,7 +274,10 @@ def make_server(sdk, *, host="127.0.0.1", port=8080, max_upload_mb=512, feedback
                     "report_verifier_id": report_signer.verifier_id if report_signer else None,
                     "feedback_enabled": feedback is not None, "feedback_url": feedback_url,
                     "public_source_profiles": len(sources), "public_output": "reviewed_system_fields_only",
-                    "video_search": {"max_frames": 2000, "max_seconds": 120},
+                    # Frames of an unmarked video that fitted into max_seconds on the
+                    # qualification host. A guide for the page, not a promise.
+                    "video_search": {"max_frames": 2000, "max_seconds": 120,
+                        "measured_frames": {"cpu_cores": 2, "720p": 1050, "1080p": 750}},
                     "universal_ai_detector": False})
             elif url.path.startswith('/records/'):
                 token = url.path[len('/records/'):]

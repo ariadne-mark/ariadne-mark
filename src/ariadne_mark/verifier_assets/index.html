@@ -14,6 +14,7 @@
     <label class="file-label" for="file">Choose an image or video</label>
     <input id="file" name="file" type="file" accept=".jpg,.jpeg,.png,.mp4" required aria-describedby="file-help privacy-help">
     <p id="file-help" class="muted">JPEG, PNG or supported SDR MP4. Checking the verifier…</p>
+    <p id="video-limit" role="status" class="muted"></p>
     <div class="actions"><button type="submit" id="check">Check file <span aria-hidden="true">↗</span></button><button type="button" id="cancel" class="secondary" hidden>Cancel request</button><span id="progress" role="status" aria-live="polite"></span></div>
     <p id="privacy-help" class="small">Your file is uploaded to this verifier, processed in temporary storage, then deleted. The application does not log its name, your IP address or its contents. <a href="/privacy">Data handling</a></p>
   </form>

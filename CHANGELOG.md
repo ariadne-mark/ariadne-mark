@@ -10,6 +10,7 @@
 - Verifier: temporary space and memory follow `max_upload_mb` instead of a fixed 512 MiB `/tmp`; an upload that does not fit gets 503 `temporary_storage_full` before its body is read. New kits get 576 MiB and 3,136 MiB by default.
 - Verifier: internal failures answer 503 `verifier_internal_error` instead of 422, and each one writes a JSON log line with stage, exception class and duration. 422 is left for unsupported or incomplete files. The kit edge logs its 5xx answers. No log holds request data, file names or addresses.
 - Isolated verifier: a failure that the worker handled and reported no longer kills the worker and its loaded models. Timeouts, a broken channel and an answer to another request still do.
+- Verifier page: choosing a video that is longer than the watermark search can cover shows the expected limit before the upload. `/health` adds `video_search.measured_frames`.
 - Video search reports `coverage_limit`: the video duration, the part that was examined and the part that the frame limit can cover. The verdict rule is unchanged.
 - Video worker: join the pipe chunks of a frame once. A 1080p frame was copied 64 times before decoding. Logits and IDs are unchanged.
 
