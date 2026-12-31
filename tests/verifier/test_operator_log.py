@@ -15,7 +15,7 @@ from ariadne_mark.errors import UnsupportedMedia
 from ariadne_mark.isolated_verifier import IsolatedVerifier
 from ariadne_mark.server import make_server
 
-SECRET = 'alice@example.org'
+PRIVATE_TEXT = 'alice@example.org'
 FIELDS = {'kind', 'at', 'status', 'stage', 'error', 'seconds'}
 READY = '''
 import os,sys
@@ -43,10 +43,10 @@ class OperatorLogTests(unittest.TestCase):
             finally:
                 server.shutdown(); server.server_close(); thread.join()
         text = log.getvalue()
-        self.assertNotIn(SECRET, text)
+        self.assertNotIn(PRIVATE_TEXT, text)
         self.assertNotIn('127.0.0.1', text)
         self.assertNotIn('upload.', text)
-        self.assertNotIn(SECRET.encode(), answer)
+        self.assertNotIn(PRIVATE_TEXT.encode(), answer)
         return status, json.loads(answer), [json.loads(line) for line in text.splitlines()]
 
     def sdk(self, error):
@@ -55,7 +55,7 @@ class OperatorLogTests(unittest.TestCase):
         return type('SDK', (), {'verify': verify})()
 
     def test_an_internal_failure_is_503_with_stage_class_and_duration(self):
-        status, answer, log = self.ask(self.sdk(RuntimeError(SECRET)))
+        status, answer, log = self.ask(self.sdk(RuntimeError(PRIVATE_TEXT)))
         self.assertEqual((status, answer), (503, {'error': 'verifier_internal_error', 'status': 'not_checked'}))
         self.assertEqual(len(log), 1)
         self.assertEqual(set(log[0]), FIELDS)
@@ -64,16 +64,16 @@ class OperatorLogTests(unittest.TestCase):
         self.assertGreaterEqual(log[0]['seconds'], 0)
 
     def test_a_timeout_inside_the_service_is_not_blamed_on_the_upload(self):
-        status, answer, log = self.ask(self.sdk(TimeoutError(SECRET)))
+        status, answer, log = self.ask(self.sdk(TimeoutError(PRIVATE_TEXT)))
         self.assertEqual((status, answer['error'], log[0]['error']), (503, 'verifier_internal_error', 'TimeoutError'))
 
     def test_an_unsupported_file_stays_422_and_is_not_logged(self):
-        status, answer, log = self.ask(self.sdk(UnsupportedMedia(SECRET)))
+        status, answer, log = self.ask(self.sdk(UnsupportedMedia(PRIVATE_TEXT)))
         self.assertEqual((status, answer['error'], log), (422, 'verification_failed', []))
 
     def test_a_registry_failure_is_logged_by_class_only(self):
         class Registry:
-            def get(self, token): raise OSError(SECRET)
+            def get(self, token): raise OSError(PRIVATE_TEXT)
         sdk = self.sdk(None); type(sdk).registry = Registry()
         status, _, log = self.ask(sdk, body=None, path='/records/014d123456789abc', method='GET')
         self.assertEqual((status, log[0]['stage'], log[0]['error']), (503, 'registry', 'OSError'))
@@ -92,7 +92,7 @@ class OperatorLogTests(unittest.TestCase):
 
     def test_a_failed_manifest_lookup_after_a_content_check_is_logged(self):
         class Registry:
-            def get_manifest(self, **query): raise OSError(SECRET)
+            def get_manifest(self, **query): raise OSError(PRIVATE_TEXT)
         report = {'watermark': {'status': 'recovered_claim', 'token': '014d123456789abc'}}
         sdk = type('SDK', (), {'verify': lambda self, path: report, 'registry': Registry()})()
         status, answer, log = self.ask(sdk, path='/matches/byContent?format=png', public_manifests=True)
@@ -104,10 +104,10 @@ class OperatorLogTests(unittest.TestCase):
         cases = {
             'handled': (READY + " send_message(sys.stdout.buffer,{'id':command['id'],'error':'verification_failed','error_class':'OperationalError'})", 503, 'worker', 'OperationalError', None),
             'unsupported': (READY + " send_message(sys.stdout.buffer,{'id':command['id'],'error':'unsupported_media'})", 422, None, None, None),
-            'forged class': (READY + f" send_message(sys.stdout.buffer,{{'id':command['id'],'error':'verification_failed','error_class':'{SECRET}'}})", 503, 'worker', 'unknown', None),
-            'raised': (READY + f" raise KeyError('{SECRET}')", 503, 'worker_channel', 'KeyError', 1),
+            'forged class': (READY + f" send_message(sys.stdout.buffer,{{'id':command['id'],'error':'verification_failed','error_class':'{PRIVATE_TEXT}'}})", 503, 'worker', 'unknown', None),
+            'raised': (READY + f" raise KeyError('{PRIVATE_TEXT}')", 503, 'worker_channel', 'KeyError', 1),
             'killed': (READY + " os.kill(os.getpid(),9)", 503, 'worker_channel', 'unknown', -9),
-            'startup': (f"raise ImportError('{SECRET}\\nalice: second line')", 503, 'worker_start', 'ImportError', 1),
+            'startup': (f"raise ImportError('{PRIVATE_TEXT}\\nalice: second line')", 503, 'worker_start', 'ImportError', 1),
         }
         for name, (code, expected, stage, error, code_out) in cases.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as folder:
