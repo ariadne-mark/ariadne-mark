@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- A reader of a damaged registry file closes its database connection.
+- Fixed video verification in the video-only install (`ariadne setup video`): the black-bar search needed NumPy, so every video came back `not_checked`.
+- Verifier: a check waits for the model instead of getting 429 at once. One client gets no second turn in a row while another waits, the wait ends after 400 seconds, and lookups no longer share slots with checks. Existing kits need `kit render` and the new `kit-proxy.conf`.
+- Video export: new presets `economy_2s_8f` (the first eight frames of every 2 s, now the default) and `social_2s`; `economy_5s`, `economy_2s` and `resilient` remain available.
+- Video search: an ID that was found only by adding frames confirms with at most 3 corrected bits; one that needed 4 or 5 is shown as unconfirmed and never makes a conflict.
+- Video search: a completed negative opens a second pass over fixed regions of the picture inside the same frame and time limits.
+- Verification: a registry that cannot be read gives `recovery.status: registry_unavailable` and keeps the watermark and C2PA results. The operator log names the failure.
+- Export: a video without a declared colour matrix or range no longer gets BT.601/limited written into the output. Players that treat untagged HD as BT.709 changed its colours after export. Pixel processing is unchanged; the receipt reports `color_pipeline.declared`.
+- Verifier: one address can hold at most two of the four upload slots, an upload below 32 KiB/s after its first five seconds is ended with 408 `upload_too_slow`, and every 429 carries `Retry-After`. Existing kits need the new `kit-proxy.conf` and a rendered `nginx.conf`.
+- Registry: a verifier with a read-only registry starts after an export was killed during its commit. It reads a private rolled-back copy until the next export repairs the file.
+- Verification reads ICC-tagged images (converted to sRGB), video up to 4096 pixels (frames reduced to 1920) and MP4 files with subtitle or data tracks (not examined). `watermark.normalization` names each change. Export input rules are unchanged.
+- Export: an `asset_id` that is already in the registry is refused before encoding, not after it.
+- Verifier: temporary space and memory follow `max_upload_mb` instead of a fixed 512 MiB `/tmp`; an upload that does not fit gets 503 `temporary_storage_full` before its body is read. New kits get 576 MiB and 3,136 MiB by default.
+- Verifier: internal failures answer 503 `verifier_internal_error` instead of 422, and each one writes a JSON log line with stage, exception class and duration. 422 is left for unsupported or incomplete files. The kit edge logs its 5xx answers. No log holds request data, file names or addresses.
+- Isolated verifier: a failure that the worker handled and reported no longer kills the worker and its loaded models. Timeouts, a broken channel and an answer to another request still do.
+- Verifier page: choosing a video that is longer than the watermark search can cover shows the expected limit before the upload. `/health` adds `video_search.measured_frames`.
+- Video search reports `coverage_limit`: the video duration, the part that was examined and the part that the frame limit can cover. The verdict rule is unchanged.
+- Video worker: join the pipe chunks of a frame once. A 1080p frame was copied 64 times before decoding. Logits and IDs are unchanged.
+
 ## 0.7.3b2 (security candidate)
 
 - Updated the qualified Linux/Python 3.12 wheel to PyAV 19.0.2 with FFmpeg 9.0.2. The Python 3.11 media extras resolve to PyAV 18.1.0.

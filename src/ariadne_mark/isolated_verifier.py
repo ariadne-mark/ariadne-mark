@@ -7,14 +7,34 @@ import math
 import os
 from pathlib import Path
 import queue
+import re
 import signal
 import subprocess
 import sys
 import threading
 import time
 
-from ariadne_mark.errors import AriadneError, VerificationTimeout, C2paRuntimeMismatch
+from ariadne_mark.errors import AriadneError, UnsupportedMedia, VerificationTimeout, WorkerFailure, C2paRuntimeMismatch
 from ariadne_mark.verifier_worker import MAX_MESSAGE, read_message, send_message
+
+
+STDERR_TAIL = 8192
+
+
+def _class_name(value):
+    """A bare exception class name, or 'unknown'; never other worker text."""
+    return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', value) else 'unknown'
+
+
+def _crash_class(tail):
+    """Class name from the last Python traceback in the worker's stderr.
+
+    The first unindented line after the header starts with the class; the
+    message that follows it can contain file names and is dropped.
+    """
+    _, header, trace = tail.decode(errors='replace').rpartition('Traceback (most recent call last):')
+    line = next((l for l in trace.splitlines() if l and not l[0].isspace()), '') if header else ''
+    return _class_name(line.split(':')[0].strip().rpartition('.')[2])
 
 
 class IsolatedVerifier:
@@ -58,6 +78,10 @@ class IsolatedVerifier:
             was_running = self._process is not None
             try:
                 self._start(time.monotonic() + self.timeout)
+            except (VerificationTimeout, C2paRuntimeMismatch):
+                raise
+            except Exception as exc:
+                raise self._failure('Verification worker did not initialize', 'worker_start', exc) from None
             finally:
                 # A preflight probe must not leak a child if later HTTP config
                 # or binding fails. Normal requests retain their resident child.
@@ -80,9 +104,20 @@ class IsolatedVerifier:
         if self._process is not None:
             return
         events = queue.Queue()
+        self._tail = tail = bytearray()
         process = subprocess.Popen(self._command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, start_new_session=os.name == 'posix')
+                                   stderr=subprocess.PIPE, start_new_session=os.name == 'posix')
         self._process, self._events = process, events
+        def drain():
+            # Kept in memory only, to name the exception class of a crash.
+            try:
+                while data := process.stderr.read1(STDERR_TAIL):
+                    tail.extend(data)
+                    del tail[:-STDERR_TAIL]
+            except (OSError, ValueError):
+                pass
+        self._drain = threading.Thread(target=drain, daemon=True)
+        self._drain.start()
         def reader():
             try:
                 while True:
@@ -105,17 +140,58 @@ class IsolatedVerifier:
             if self._closed:
                 raise AriadneError('Verification service is closed')
             deadline = time.monotonic() + self.timeout
+            stage = 'worker_start'
             try:
                 self._start(deadline)
+                stage = 'worker_channel'
                 self._request_id += 1
                 send_message(self._process.stdin, {'id': self._request_id, 'path': str(Path(path).resolve())})
                 result = self._receive(deadline)
-                if result.get('id') != self._request_id or 'report' not in result:
-                    raise AriadneError('Verification worker could not complete the check')
-                return result['report']
+                if result.get('id') != self._request_id or ('report' in result) == ('error' in result):
+                    raise AriadneError('Verification worker answered out of protocol')
+            # Timeout, broken channel or an answer to another request: the
+            # worker's state is unknown, so it is killed.
+            except (VerificationTimeout, C2paRuntimeMismatch):
+                self._stop()
+                raise
+            except Exception as exc:
+                raise self._failure('Verification worker failed', stage, exc) from None
             except BaseException:
                 self._stop()
                 raise
+            # The worker handled a reported failure and is ready for the next
+            # request; a restart would only reload the models.
+            if result.get('error') == 'unsupported_media':
+                raise UnsupportedMedia('Verification worker rejected the file')
+            if 'error' in result:
+                raise WorkerFailure('Verification worker could not complete the check', stage='worker',
+                                    error=_class_name(result.get('error_class')))
+            return result['report']
+
+    def _failure(self, message, stage, exc):
+        """Stop the worker and describe its end without any of its output."""
+        started, code = self._process is not None, self._own_exit()
+        self._stop()
+        error = _crash_class(bytes(self._tail)) if started else type(exc).__name__
+        return WorkerFailure(message, stage=stage, error=error, worker_exit=code)
+
+    def _own_exit(self):
+        """Exit status of a worker that ended by itself, else None.
+
+        WNOWAIT leaves the process unreaped: its PID must stay reserved until
+        _stop has signalled the group.
+        """
+        if self._process is None or not hasattr(os, 'waitid'):
+            return None
+        for _ in range(20):  # the channel closes slightly before the process ends
+            try:
+                state = os.waitid(os.P_PID, self._process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            except OSError:
+                return None
+            if state is not None:
+                return state.si_status if state.si_code == os.CLD_EXITED else -state.si_status
+            time.sleep(.05)
+        return None
 
     def _stop(self):
         # Keep ownership until the group is killed, then reap; no poll/reap
@@ -138,7 +214,8 @@ class IsolatedVerifier:
         process.wait(timeout=5)
         if self._reader is not None:
             self._reader.join(timeout=2)
-        for stream in (process.stdin, process.stdout):
+            self._drain.join(timeout=2)
+        for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:
                 stream.close()
 

@@ -28,6 +28,10 @@ while True:
   (path.parent/'descendant.pid').write_text(str(child.pid))
   time.sleep(60)
  elif path.name=='crash':os._exit(8)
+ elif path.read_bytes()==b'handled':
+  send_message(sys.stdout.buffer,{'id':command['id'],'error':'verification_failed'});continue
+ elif path.name=='stale':
+  send_message(sys.stdout.buffer,{'id':command['id']-1,'error':'verification_failed'});continue
  elif path.read_bytes()==b'slow':time.sleep(60)
  send_message(sys.stdout.buffer,{'id':command['id'],'report':{'schema_version':1,'label':'Fixture checked','watermark':{'status':'not_found'}}})
 '''
@@ -55,8 +59,13 @@ class IsolationTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 5)
         child = int((self.path / 'descendant.pid').read_text())
         stat = Path('/proc') / str(child) / 'stat'
-        if Path('/proc/self').exists() and stat.exists():
-            self.assertEqual(stat.read_text().split()[2], 'Z')  # dead; init may not have reaped it yet
+        def alive():
+            try: return stat.read_text().split()[2] != 'Z'  # dead; init may not have reaped it yet
+            except (FileNotFoundError, ProcessLookupError): return False
+        # On a loaded host the killed process may need a moment to stop running.
+        until = time.monotonic() + 3
+        while Path('/proc/self').exists() and alive():
+            self.assertLess(time.monotonic(), until); time.sleep(.02)
         self.assertEqual(self.verifier.verify(self.path / 'good')['label'], 'Fixture checked')
         self.assertNotEqual(self.verifier._process.pid, initial_pid)
 
@@ -66,6 +75,32 @@ class IsolationTests(unittest.TestCase):
         self.verifier.close()
         self.assertIsNone(self.verifier._process)
         with self.assertRaises(AriadneError): self.verifier.verify(self.path / 'good')
+
+    def test_a_handled_error_keeps_the_loaded_worker(self):
+        self.verifier.verify(self.path / 'good')
+        pid = self.verifier._process.pid
+        (self.path / 'bad').write_bytes(b'handled')
+        for _ in range(3):
+            with self.assertRaises(AriadneError): self.verifier.verify(self.path / 'bad')
+        self.assertEqual(self.verifier.verify(self.path / 'good')['label'], 'Fixture checked')
+        self.assertEqual(self.verifier._process.pid, pid)
+
+    def test_a_worker_that_cannot_start_is_named(self):
+        from ariadne_mark.errors import WorkerFailure
+        verifier = IsolatedVerifier(timeout=1, _command=[str(self.path / 'missing')])
+        self.addCleanup(verifier.close)
+        with self.assertRaises(WorkerFailure) as raised: verifier.verify(self.path / 'good')
+        self.assertEqual((raised.exception.stage, raised.exception.error), ('worker_start', 'FileNotFoundError'))
+        self.assertNotIn('missing', str(raised.exception))
+
+    def test_an_answer_to_another_request_still_kills_the_worker(self):
+        self.verifier.verify(self.path / 'good')
+        pid = self.verifier._process.pid
+        (self.path / 'stale').write_bytes(b'fixture')
+        with self.assertRaises(AriadneError): self.verifier.verify(self.path / 'stale')
+        self.assertIsNone(self.verifier._process)
+        self.verifier.verify(self.path / 'good')
+        self.assertNotEqual(self.verifier._process.pid, pid)
 
     def test_repeated_jobs_reuse_worker_without_more_live_fds(self):
         self.verifier.verify(self.path / 'good')

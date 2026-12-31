@@ -99,7 +99,7 @@ try:
     (root / 'config/product.json').write_text(json.dumps(profile))
     sdk(['kit', 'render', '/workspace/bundle'], 'kit-render')
     checked = json.loads(sdk(['kit', 'check', '/workspace/bundle', '--runtime'], 'kit-check'))
-    assert checked['status'] == 'ready_for_development' and checked['default_video_profile'] == 'economy_5s'
+    assert checked['status'] == 'ready_for_development' and checked['default_video_profile'] == 'economy_2s_8f'
     assert checked['legal_determination'] == 'not_performed'
     assert not [w for w in checked['warnings'] if w['code'] == 'sdk_image_not_pinned'], checked['warnings']
     command([*compose, 'config'], 'compose-resolved')
@@ -110,7 +110,7 @@ try:
             {'source': 'input.png', 'destination': 'private-history.png', 'created_at': generated_at}]
     jobs += [{'source': 'input.mp4', 'destination': mode + '.mp4', 'created_at': generated_at,
               'video_profile': mode, 'audio_kind': 'none', 'publish_manifest': True}
-             for mode in ['economy_5s', 'economy_2s', 'resilient']]
+             for mode in ['economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient']]
     (root / 'batch.json').write_text(json.dumps({'schema_version': 1, 'jobs': jobs}))
     command([*compose, 'run', '--rm', 'exporter'], 'batch-export')
     receipts = {}
@@ -121,7 +121,7 @@ try:
         assert receipt['registry_recorded'] and receipt['manifest_recovery']['stored']
         if output.suffix == '.mp4':
             assert receipt['video']['profile'] == job['video_profile']
-            expected_windows = {'economy_5s': [0, 1], 'economy_2s': [0, 1, 2]}
+            expected_windows = {'economy_5s': [0, 1], 'economy_2s': [0, 1, 2], 'economy_2s_8f': [0, 1, 2]}
             if job['video_profile'] in expected_windows:
                 actual_windows = [row['index'] for row in receipt['video']['watermark_windows']]
                 assert actual_windows == expected_windows[job['video_profile']], (job['video_profile'], actual_windows)
@@ -167,14 +167,14 @@ try:
         '--user', f'{os.getuid()}:{os.getgid()}', '-v', str(root / 'outputs') + ':/assets',
         '--entrypoint', 'python', image, '-c',
         "from PIL import Image; Image.open('/assets/image.png').convert('RGB').save('/assets/stripped.png')"], 'strip-image')
-    for mode in ['economy_5s', 'economy_2s', 'resilient']:
+    for mode in ['economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient']:
         command(['docker', 'run', '--rm', '--network', 'none', '--cpus', '2', '--memory', '1g',
             '--user', f'{os.getuid()}:{os.getgid()}', '-v', str(root / 'outputs') + ':/assets',
             '--entrypoint', 'ffmpeg', image, '-v', 'error', '-i', '/assets/' + mode + '.mp4',
             '-map_metadata', '-1', '-c', 'copy', '/assets/' + mode + '.stripped.mp4'], 'strip-' + mode)
     for original, stripped, algorithm in [('image.png', 'stripped.png', 'org.ariadne-mark.trustmark-q.bch5.v1')] + [
             (mode + '.mp4', mode + '.stripped.mp4', 'org.ariadne-mark.trustmark-q.video-bch5.v1')
-            for mode in ['economy_5s', 'economy_2s', 'resilient']]:
+            for mode in ['economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient']]:
         asset = root / 'outputs' / stripped; receipt = receipts[original]
         report = json.loads(http('/verify?format=' + asset.suffix[1:], body=asset.read_bytes()))
         assert report['watermark']['token'] == receipt['token']
@@ -216,7 +216,7 @@ try:
     assert 'correct_result' in feedback
     emit('restart_persistence', registry=True, feedback=True)
     # Independently downloaded c2patool validates C2PA structure/signature/binding.
-    for name in ['image.png', 'economy_5s.mp4', 'economy_2s.mp4', 'resilient.mp4']:
+    for name in ['image.png', 'economy_5s.mp4', 'economy_2s.mp4', 'economy_2s_8f.mp4', 'resilient.mp4']:
         output = command(['docker', 'run', '--rm', '--network', 'none', '--cpus', '2', '--memory', '1g',
             '--user', f'{os.getuid()}:{os.getgid()}',
             '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
@@ -244,7 +244,7 @@ finally:
     subprocess.run([*compose, 'down', '--remove-orphans'], env=env, stdout=(evidence / 'compose-down.log').open('w'), stderr=subprocess.STDOUT)
     summary = {'ok': success, 'image': image, 'mode': 'development',
         'scope': 'Installed kit integration, not legal compliance, real CA enrollment, or a population robustness benchmark',
-        'video_profiles': ['economy_5s', 'economy_2s', 'resilient'],
+        'video_profiles': ['economy_5s', 'economy_2s', 'economy_2s_8f', 'resilient'],
         'processing_network': 'exporter/verifier internal; TLS edge dual bridge; external validator network none'}
     (evidence / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     events.close()

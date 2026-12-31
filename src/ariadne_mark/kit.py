@@ -9,12 +9,13 @@ from importlib.resources import files
 import json
 import os
 from pathlib import Path
+import sqlite3
 import stat
 from urllib.parse import urlsplit
 from ariadne_mark.errors import AriadneError
 
 NGINX_IMAGE = 'nginx@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311'
-PROFILES = {'economy_5s', 'economy_2s', 'resilient'}
+PROFILES = {'economy_5s', 'economy_2s', 'economy_2s_8f', 'social_2s', 'resilient'}
 # RFC 2606 / RFC 6761 reserved names: documentation and special-use domains
 # can never be an operator's public production origin (ISS-16).
 RESERVED_NAMES = ('example', 'example.com', 'example.net', 'example.org', 'test', 'invalid', 'localhost')
@@ -152,16 +153,45 @@ def _nginx(config):
     route = 'include /etc/nginx/kit-proxy.conf;'
     if config['mode'] == 'production':
         route = ('return 308 ' + config['verifier_url'] + '$request_uri;') if config['verifier_url'] else 'return 503;'
+    from ariadne_mark.server import QUEUE_WAIT
     return (raw.replace('@@HTTP_ROUTE@@', route).replace('@@MAX_UPLOAD_MB@@', str(config['max_upload_mb']))
-            .replace('@@PROXY_TIMEOUT@@', str(config['verification_timeout'] + 10)))
+            .replace('@@PROXY_TIMEOUT@@', str(QUEUE_WAIT + config['verification_timeout'] + 10)))
+
+
+# Verifier memory without /tmp: the 3 GiB limit less the former 512 MiB tmpfs.
+VERIFIER_PROCESS_MB = 2560
+
+
+def _sizes(config):
+    from ariadne_mark.server import temporary_space_mb
+    space = temporary_space_mb(config['max_upload_mb'])
+    return {'KIT_TMP_MB': space, 'KIT_VERIFIER_MEMORY_MB': VERIFIER_PROCESS_MB + space}
+
+
+def _env(root):
+    try:
+        return dict(line.split('=', 1) for line in (root / '.env').read_text().splitlines() if '=' in line)
+    except OSError:
+        return {}
+
+
+def _render_sizes(root, config):
+    path, sizes = root / '.env', _sizes(config)
+    if not path.is_file():
+        return
+    kept = [line for line in path.read_text().splitlines() if line.split('=', 1)[0] not in sizes]
+    new = root / '.env.new'
+    _write(new, '\n'.join(kept + [f'{k}={v}' for k, v in sizes.items()]) + '\n', stat.S_IMODE(path.stat().st_mode))
+    os.replace(new, path)
 
 
 def render(root):
-    """Explicitly regenerate the edge config after an operator config change."""
+    """Regenerate the edge config and container sizes after a config change."""
     root = Path(root).resolve(); config, _ = load(root)
     path = root / 'nginx.conf.new'
     _write(path, _nginx(config))
     os.replace(path, root / 'nginx.conf')
+    _render_sizes(root, config)
     return {'status': 'rendered', 'path': str(root / 'nginx.conf'), 'verifier_url': config['verifier_url']}
 
 
@@ -214,12 +244,12 @@ def initialize(directory, *, publisher, system, system_version, development=Fals
     _dump(root / 'batch.example.json', {'schema_version': 1, 'jobs': [
         {'source': 'your-final-image.png', 'destination': 'marked-image.png', 'created_at': None},
         {'source': 'your-final-video.mp4', 'destination': 'marked-video.mp4', 'created_at': None,
-         'video_profile': 'economy_5s', 'audio_kind': 'none'}]})
+         'video_profile': 'economy_2s_8f', 'audio_kind': 'none'}]})
     # The SDK image is pinned by immutable image ID with ./pin-image.sh after a
     # local build; a tag can silently name another object on a shared host.
     _write(root / '.env', f'KIT_SDK_VERSION={sdk_version()}\nKIT_SDK_IMAGE=\nKIT_NGINX_IMAGE={NGINX_IMAGE}\n'
         f'KIT_UID={os.getuid()}\nKIT_GID={os.getgid()}\nKIT_BIND_ADDRESS=127.0.0.1\n'
-        'KIT_HTTP_PORT=8800\nKIT_HTTPS_PORT=8443\n')
+        'KIT_HTTP_PORT=8800\nKIT_HTTPS_PORT=8443\n' + ''.join(f'{k}={v}\n' for k, v in _sizes(kit).items()))
     for name in ['compose.yaml', 'README.md', 'production-egress.yaml']:
         raw = files('ariadne_mark').joinpath('kit_assets', name).read_text()
         _write(root / name, raw)
@@ -245,7 +275,7 @@ def check(root, *, runtime=False):
     except (ValueError, OSError) as exc:
         return {'status': 'configuration_required', 'errors': [str(exc)], 'legal_determination': 'not_performed'}
     from ariadne_mark.verification.scope import runtime_warnings
-    warnings = runtime_warnings(config['verification_scope']) + _image_warnings(root)
+    warnings = runtime_warnings(config['verification_scope']) + _image_warnings(root) + _space_warnings(root, config)
     needed = ['private/provider/identity.json', 'private/provider/private.key',
               'private/provider/certificate.pem', 'private/reports/report.key',
               'private/tls/key.pem', 'private/tls/cert.pem', 'config/issuer-roots.pem', 'config/report.pub', 'registry/assets.sqlite3']
@@ -295,6 +325,8 @@ def check(root, *, runtime=False):
                 raise ValueError('Provider certificate is not currently valid')
         except (ValueError, OSError, AriadneError) as exc:
             errors.append(str(exc))
+        except sqlite3.Error as exc:
+            errors.append('Registry could not be opened: ' + type(exc).__name__)
     if runtime:
         from ariadne_mark.c2pa_runtime import runtime_info
         info = runtime_info()
@@ -311,9 +343,8 @@ def check(root, *, runtime=False):
 
 def _image_warnings(root):
     """Report an unpinned SDK image; never inspects Docker from inside the kit."""
-    try:
-        env = dict(line.split('=', 1) for line in (root / '.env').read_text().splitlines() if '=' in line)
-    except OSError:
+    env = _env(root)
+    if not env:
         return []
     image = env.get('KIT_SDK_IMAGE', '')
     if image.startswith('sha256:') and len(image) == 71 and env.get('KIT_SDK_VERSION'):
@@ -321,6 +352,17 @@ def _image_warnings(root):
     return [{'code': 'sdk_image_not_pinned',
              'message': 'KIT_SDK_IMAGE is not an immutable image ID with a recorded SDK version. '
                         'Run ./pin-image.sh IMAGE on the Docker host; a tag can name another image on a shared host.'}]
+
+
+def _space_warnings(root, config):
+    """Kits created before sizing have a fixed 512 MiB /tmp in compose.yaml."""
+    env, needed = _env(root), _sizes(config)['KIT_TMP_MB']
+    have = env.get('KIT_TMP_MB', '512')
+    if not env or have.isdecimal() and int(have) >= needed:
+        return []
+    return [{'code': 'temporary_space_too_small',
+             'message': f'The verifier /tmp holds {have} MiB; four uploads of max_upload_mb need {needed} MiB. '
+                        'Run ariadne kit render and use the compose.yaml of a newly initialized kit.'}]
 
 
 def _inside(root, value):

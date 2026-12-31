@@ -114,6 +114,16 @@ class RecoverSelectorTests(unittest.TestCase):
             with self.assertRaisesRegex(VerificationFailed, 'not recovered'):
                 sdk.recover_manifest(Path('in.mp4'), Path(folder) / 'x.c2pa', token=B)
 
+    def test_unreadable_registry_is_not_reported_as_a_missing_manifest(self):
+        single = {'watermark': {'status': 'recovered_claim', 'token': A}, 'recovery': {'status': 'registry_unavailable'}}
+        several = multi_report()
+        several['recovery']['per_id'][0]['status'] = 'registry_unavailable'
+        for report, token in ((single, None), (several, A)):
+            sdk, verify = self.sdk(report)
+            with verify, tempfile.TemporaryDirectory() as folder:
+                with self.assertRaisesRegex(VerificationFailed, 'could not be read'):
+                    sdk.recover_manifest(Path('in.mp4'), Path(folder) / 'x.c2pa', token=token)
+
 
 class CliExitTests(unittest.TestCase):
     def exit_code(self, watermark, c2pa=None, mismatch=False):

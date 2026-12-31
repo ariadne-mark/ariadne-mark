@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime
 import json
 from pathlib import Path
+import sqlite3
 import sys
 
 from ariadne_mark.errors import AriadneError
@@ -80,8 +81,8 @@ def main(argv=None) -> int:
     mark.add_argument("--timestamp-timeout", type=float, default=10.0, help="Seconds to wait for an authenticated TSA (relay)")
     mark.add_argument("--timestamp-ca-bundle", type=Path, help="Optional CA bundle for the authenticated TSA's HTTPS endpoint")
     mark.add_argument("--visible", action="store_true", help="Add an AI-generated/AI-altered visible label")
-    mark.add_argument("--video-profile", choices=["economy_5s", "economy_2s", "resilient", "fast"],
-                      help="CPU video preset (default: economy_5s; fast is legacy)")
+    mark.add_argument("--video-profile", choices=["economy_5s", "economy_2s", "economy_2s_8f", "social_2s", "resilient", "fast"],
+                      help="CPU video preset (default: economy_2s_8f; fast is legacy)")
     mark.add_argument("--audio-kind", choices=["none", "original", "synthetic", "unknown"], default="unknown")
     verify = commands.add_parser("verify", help="Verify supported claims without uploading media")
     verify.add_argument("source", type=Path)
@@ -225,7 +226,9 @@ def main(argv=None) -> int:
             from ariadne_mark.registry import Registry
             from ariadne_mark.pipeline import SDK
             marker = LazyWatermarker(threads=args.threads)
-            registry = Registry(args.registry, read_only=args.command != "mark") if args.registry else None
+            # ``verify`` reports an unreadable registry inside its result; every
+            # other command stops before doing any work.
+            registry = Registry(args.registry, read_only=args.command != "mark", probe=args.command != "verify") if args.registry else None
             from ariadne_mark.videoq import VideoWatermarker
             from ariadne_mark.video.policy import DEFAULT_PROFILE
             sdk = SDK(marker, registry=registry, trust_anchors=args.trust_anchors, tsa_trust_anchors=args.tsa_trust_anchors,
@@ -269,12 +272,13 @@ def main(argv=None) -> int:
                 print(json.dumps(result, indent=2))
                 if args.strict and (result["c2pa"]["status"] != "verified_claim" or result["c2pa"]["issuer_trust"] != "trusted" or result["c2pa"].get("development_identity")):
                     return 2
+                from ariadne_mark.verification.media import registry_lookup_failed
                 # Allowlist, so a new watermark status can never fall through to
                 # success: several IDs, one unconfirmed read or an incomplete
                 # check all exit 2 with the full JSON printed above.
                 if (result["c2pa"]["status"] in {"invalid", "not_checked", "expired_credential"}
                         or result["watermark"]["status"] not in {"recovered_claim", "not_found"}
-                        or result["token_mismatch"]):
+                        or result["token_mismatch"] or registry_lookup_failed(result["recovery"])):
                     return 2
                 return 0
             from ariadne_mark.signing import SigningIdentity
@@ -294,6 +298,9 @@ def main(argv=None) -> int:
     except (AriadneError, OSError, ValueError, ImportError) as exc:
         # Diagnostics go to stderr with a failing exit code, never unsigned success.
         print(json.dumps({"error": type(exc).__name__, "message": str(exc)}), file=sys.stderr)
+        return 2
+    except sqlite3.Error as exc:
+        print(json.dumps({"error": "RegistryUnavailable", "message": "The registry could not be read or written: " + type(exc).__name__}), file=sys.stderr)
         return 2
 
 

@@ -48,7 +48,7 @@ class ServerTests(unittest.TestCase):
 
     def test_error_is_not_a_negative_detection_and_temp_is_deleted(self):
         status, body = self.request("POST", "/verify?format=png", b"bad")
-        self.assertEqual(status, 422)
+        self.assertEqual(status, 503)  # an unexpected exception is the service's failure, not the file's
         self.assertIn(b"not_checked", body)
         self.assertNotIn(b"private content", body)
         self.assertFalse(self.paths[0].parent.exists())

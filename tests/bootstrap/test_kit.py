@@ -37,7 +37,7 @@ class KitTests(unittest.TestCase):
     def test_initialized_dev_bundle_is_ready_without_claiming_scope_or_compliance(self):
         info = kit.check(self.root)
         self.assertEqual(info['status'], 'ready_for_development')
-        self.assertEqual(info['default_video_profile'], 'economy_5s')
+        self.assertEqual(info['default_video_profile'], 'economy_2s_8f')
         self.assertEqual(info['legal_determination'], 'not_performed')
         self.assertEqual(info['public_reachability'], 'not_checked')
         self.assertEqual(info['profile']['assessment_status'], 'action_required')
@@ -97,7 +97,7 @@ class KitTests(unittest.TestCase):
         self.write('config/kit.json', config)
         kit.render(self.root)
         self.assertIn('client_max_body_size 10m;', (self.root / 'nginx.conf').read_text())
-        self.assertIn('proxy_read_timeout 250s;', (self.root / 'nginx.conf').read_text())
+        self.assertIn('proxy_read_timeout 650s;', (self.root / 'nginx.conf').read_text())
 
     def test_future_second_job_fails_before_any_export(self):
         from datetime import datetime, timedelta, timezone

@@ -40,13 +40,13 @@ curl --fail-with-body --max-time 330 \
   'http://127.0.0.1:8080/verify?format=mp4'
 ```
 
-The response is HTTP200 for a completed inspection request, not necessarily a recovered mark. Read `c2pa.status`, `watermark.status`, `watermark.search` and `public_output`. Request errors use408/413/415/422/429/504; incomplete inspection is not an absence result. [OpenAPI](../../src/ariadne_mark/verifier_assets/openapi.json) is also served at `/openapi.json`.
+The response is HTTP200 for a completed inspection request, not necessarily a recovered mark. Read `c2pa.status`, `watermark.status`, `watermark.search` and `public_output`. Request errors use 408/413/415/422/429, service failures 503/504; incomplete inspection is not an absence result. [OpenAPI](../../src/ariadne_mark/verifier_assets/openapi.json) is also served at `/openapi.json`.
 
 | Result | Meaning |
 |---|---|
 | `verified_claim` | C2PA signature and file binding validated; issuer trust is a separate field |
 | `recovered_claim` | Compatible watermark ID recovered; not cryptographic authentication of an edited copy |
-| `single_observation` | One individual ID read without sufficient confirmation |
+| `single_observation` | An ID read in one frame, or only in a sum of frames that needed 4–5 corrected bits; not confirmed |
 | `not_found` | No supported ID recovered within the completed inspection scope |
 | `not_checked` | Missing engine, budget or another operational/incomplete check |
 | `multiple_ids` | Several distinct watermark IDs read; see `watermark.ids` and `watermark.evidence_scope`. Each applies only where it was read |
@@ -54,7 +54,7 @@ The response is HTTP200 for a completed inspection request, not necessarily a re
 
 The CLI service runs verification in a persistent verification-only child with a 180-second whole-job deadline (configurable with `--verification-timeout`), including model startup. On timeout or crash it terminates the qualified POSIX process group, including Node, and starts a fresh worker for the next request. Cleanup has a separate bounded wait. HTTP 504 is `not_checked`; uploaded files are removed and the inference slot is released. The parent never passes a signing identity. Create each service after any application fork; inherited service instances are rejected. The low-level `make_server(custom_sdk)` testing/embedding interface uses the supplied object directly; wrap it in `IsolatedVerifier` for this process boundary.
 
-The default video detector uses one CNN pass, cached logits and explicit search budgets. It can stop early after two matching individual reads. No result establishes whole-video coverage, human origin or factual truth. Legacy scheme absence cannot be certified if its engine is missing.
+The default video detector reads the full frame once, with cached logits and explicit search budgets. A completed negative adds one pass over fixed [extra regions](verifier.md#extra-read-regions-for-video). It can stop early after two matching individual reads. No result establishes whole-video coverage, human origin or factual truth. Legacy scheme absence cannot be certified if its engine is missing.
 
 ## Public provenance fields
 

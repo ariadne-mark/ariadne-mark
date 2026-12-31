@@ -6,7 +6,7 @@ so even full-range YUV gets the requested coefficients (PyAV issue #2149).
 ACCURATE_RND + FULL_CHR_H_INT avoid the default SIMD truncation bias. These
 are upstream libswscale flags, not a brightness correction to model output.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ariadne_mark.errors import UnsupportedMedia
 
@@ -17,8 +17,16 @@ _MATRIX = {1: 1, 4: 4, 5: 5, 6: 5, 7: 7}
 
 @dataclass(frozen=True)
 class ColorPolicy:
+    """The matrix and range used for conversion, and those to write.
+
+    A player picks its own matrix for a file without one, often BT.709 for HD.
+    Writing the BT.601 fallback there would change the shown colours, so what
+    the input does not declare stays undeclared. None: write what is used.
+    """
     matrix: int
     range: int
+    matrix_tag: int | None = field(default=None, compare=False)
+    range_tag: int | None = field(default=None, compare=False)
 
     @classmethod
     def from_frame(cls, frame):
@@ -34,10 +42,18 @@ class ColorPolicy:
             color_range = 2 if frame.format.name.startswith('yuvj') else 1
         if color_range not in {1, 2}:
             raise UnsupportedMedia("Unsupported color range")
-        return cls(matrix, color_range)
+        # Full range is always written: 'yuvj' declares it by the format name,
+        # and the encoder's 'yuv420p' would otherwise be read as limited.
+        return cls(matrix, color_range, matrix_tag=int(frame.colorspace),
+                   range_tag=2 if color_range == 2 else int(frame.color_range))
+
+    @property
+    def tags(self):
+        return (self.matrix if self.matrix_tag is None else self.matrix_tag,
+                self.range if self.range_tag is None else self.range_tag)
 
     def tag(self, frame):
-        frame.colorspace, frame.color_range = self.matrix, self.range
+        frame.colorspace, frame.color_range = self.tags
         return frame
 
     def check(self, frame):

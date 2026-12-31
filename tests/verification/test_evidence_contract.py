@@ -42,7 +42,9 @@ class QScanner:
         return self.tokens[index], [float(index + 1)] * 100
 
     def aggregate_logits(self, rows):
-        return self.aggregates.pop(0) if self.aggregates else None
+        value = self.aggregates.pop(0) if self.aggregates else None
+        token, self.last_corrected_bits = value if isinstance(value, tuple) else (value, 0)
+        return token
 
     def scan_video(self, path):
         from ariadne_mark.video.detection import scan_video
@@ -332,6 +334,37 @@ class EvidenceHistoryTests(unittest.TestCase):
                                       [{'token': A, 'algorithm': Q}, {'token': B, 'algorithm': Q}], video=True)
         self.assertEqual(result['status'], 'multiple_ids')
         self.assertEqual({e['status'] for e in result['ids']}, {'observed'})
+
+    def test_an_over_corrected_sum_is_an_unconfirmed_id(self):
+        blank = [{'time': 0.0, 'token': None, 'algorithm': Q}]
+        weak = lambda token: {'token': token, 'algorithm': Q, 'confirms': False}
+        result = summarize_watermarks(blank, [weak(A)], video=True)
+        self.assertEqual(result['status'], 'single_observation')
+        self.assertNotIn('token', result)
+        self.assertEqual((result['ids'][0]['token'], result['ids'][0]['status']), (A, 'observed'))
+        self.assertIs(result['ids'][0]['bases'][0]['confirms'], False)
+        both = summarize_watermarks(blank, [weak(A), weak(B)], video=True)
+        self.assertEqual((both['status'], [e['status'] for e in both['ids']]), ('multiple_ids', ['observed'] * 2))
+        # Another scheme's or frame's ID is not contradicted by it.
+        strong = summarize_watermarks(blank, [weak(B), {'token': A, 'algorithm': VS}], video=True)
+        self.assertEqual((strong['status'], strong['token'], len(strong['ids'])), ('recovered_claim', A, 1))
+        frame = [{'time': 0.0, 'token': A, 'algorithm': Q}]
+        for token in (A, B):
+            result = summarize_watermarks(frame, [weak(token)], video=True)
+            self.assertEqual((result['status'], len(result['ids'])), ('single_observation', 1))
+
+    def test_an_over_corrected_sum_reaches_the_report_as_unconfirmed(self):
+        from ariadne_mark.public_verifier import public_report
+        report = run(UNSIGNED, QScanner([None] * 48, [(A, 5)]))
+        watermark = report['watermark']
+        self.assertEqual((watermark['status'], watermark['reason']), ('single_observation', 'id_not_confirmed'))
+        self.assertNotIn('token', watermark)
+        self.assertEqual(report['label'], 'Provenance unavailable')
+        shown = public_report(report)['watermark']
+        self.assertNotIn('token', shown)
+        self.assertEqual([(e['token'], e['status'], e['bases'][0]['confirms']) for e in shown['ids']], [(A, 'observed', False)])
+        report = run(UNSIGNED, QScanner([None] * 48, [(A, 3)]))
+        self.assertEqual((report['watermark']['status'], report['watermark']['token']), ('recovered_claim', A))
 
     def test_id_list_and_positions_are_bounded(self):
         rows = [{'time': i / FPS, 'token': f'014d{i:012x}', 'algorithm': Q, 'frame': frame_id(i)} for i in range(40)]

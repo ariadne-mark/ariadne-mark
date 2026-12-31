@@ -134,6 +134,44 @@ class ExportGateTests(unittest.TestCase):
         # Each window holds *an* ID, but not the same one: multiple_ids.
         self.assert_refused('video', None, windows=(0, 1), chain=self.real_readback([T, U]))
 
+    def social_readback(self, column_tokens, *, frames=4, planned=4):
+        """One social_2s window: four whole frames, then column frames read column by column."""
+        boxes = ((0, 0, 606, 1080), (656, 0, 606, 1080), (1314, 0, 606, 1080))
+        class Picture:
+            def __init__(self, x=None): self.x = x
+            def crop(self, box): return Picture(box[0])
+        def install(stack, record):
+            stamp = lambda i: types.SimpleNamespace(pts=i, time_base=Fraction(1, 24))
+            rows = [(stamp(i), i / 24, 0, 0) for i in range(4)] + [(stamp(i + 4), (i + 4) / 24, 0, 0, boxes) for i in range(frames)]
+            stack.enter_context(patch('ariadne_mark.video.selected_window_frames', return_value=rows))
+            stack.enter_context(patch('ariadne_mark.video.color.frame_image', return_value=Picture()))
+            stack.enter_context(patch('ariadne_mark.video.encode_video', side_effect=lambda s, d, *a, **k: (
+                Path(d).write_bytes(b'marked'), {'audio': 'none', 'watermark_windows': [{'index': 0}],
+                    'watermark_columns': {'boxes': [list(b) for b in boxes], 'windows': [{'index': 0, 'marked_frames': planned}]}})[1]))
+            stack.enter_context(patch('ariadne_mark.verification.media.inspect_c2pa',
+                                      return_value={'status': 'verified_claim', 'issuer_trust': 'untrusted',
+                                                    'token': T, 'record': record.to_dict()}))
+            stack.enter_context(patch.object(VideoWatermarker, 'decode_frames', side_effect=lambda f: (
+                [{'time': f[0][1], 'token': T if f[0][0].x is None else column_tokens.get(f[0][0].x)}], None)))
+        return install
+
+    def test_social_export_reads_every_column_on_its_own(self):
+        receipt, output = self.mark('video', None, profile='social_2s', chain=self.social_readback({0: T, 656: T, 1314: T}))
+        self.assertTrue(output.exists())
+        watermark = receipt['verification']['watermark']; gate = watermark['export_window_readback']
+        self.assertEqual((gate['all_columns_have_id'], gate['required_column_windows'], gate['columns_without_id']), (True, [0], []))
+        self.assertEqual([row.get('region') for row in watermark['samples']], [None, 'column_left', 'column_center', 'column_right'])
+
+    def test_social_export_with_a_silent_foreign_or_missing_column_is_refused(self):
+        for tokens in ({0: T, 656: T}, {0: T, 656: U, 1314: T}):
+            self.assert_refused('video', None, profile='social_2s', chain=self.social_readback(tokens))
+        self.assert_refused('video', None, profile='social_2s', chain=self.social_readback({0: T, 656: T, 1314: T}, frames=0))
+
+    def test_social_short_last_window_is_reported_not_required(self):
+        receipt, _ = self.mark('video', None, profile='social_2s', chain=self.social_readback({0: T, 656: T}, frames=1, planned=1))
+        gate = receipt['verification']['watermark']['export_window_readback']
+        self.assertEqual((gate['required_column_windows'], gate['columns_without_id']), ([], [{'window': 0, 'columns': ['column_right']}]))
+
     def test_real_one_window_readback_still_publishes(self):
         receipt, output = self.mark('video', None, windows=(0,), chain=self.real_readback([T]))
         self.assertTrue(output.exists())

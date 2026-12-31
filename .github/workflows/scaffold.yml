@@ -38,16 +38,37 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Check out reviewed revision
+      # The script that judges a pull request comes from the base branch. The
+      # pull request itself is only named by its SHA and is not checked out.
+      - name: Check out the evidence check from the base branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Require successful EC2 evidence for this PR revision
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/check_ec2_qualification.py
+  pure-python:
+    if: github.event_name == 'pull_request'
+    name: Pure Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out reviewed revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      # An empty environment: no models, media libraries or runner packages.
+      # Tests that need them are skipped here and run in EC2 qualification.
+      - name: Run tests that need only Python
+        run: |
+          python3 -m venv --without-pip "$RUNNER_TEMP/clean"
+          PYTHONPATH=src "$RUNNER_TEMP/clean/bin/python" -m unittest discover -s tests -t .
   qualify:
     if: github.event_name == 'workflow_dispatch' && github.actor == 'Genesius001' && github.repository == 'ariadne-mark/ariadne-mark'
     name: EC2 release qualification

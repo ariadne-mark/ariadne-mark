@@ -4,9 +4,9 @@
 | --- | --- | --- |
 | Images | Single-frame 8-bit RGB/RGBA PNG; JPEG; normalized EXIF orientation | Each dimension 256–4096 pixels. No animated PNG, HDR, CMYK, WebP export or arbitrary color-profile conversion |
 | Video | SDR MP4 with H.264/HEVC input, H.264 output; one video stream; optional AAC audio | Even dimensions, each 256–1920 pixels; max 5 min / 18000 frames. Other audio codecs, subtitles, multiple tracks, interlacing, anamorphic pixels and HDR are rejected |
-| Timing | Frame presentation timestamps retained, including tested VFR; display rotation normalized | Economy selects 125 ms windows every 5 s (default) or 2 s; the first observed frame in each occupied period is included even after a VFR gap. No whole-video coverage inference |
+| Timing | Frame presentation timestamps retained, including tested VFR; display rotation normalized | Economy selects 125 ms windows every 5 s or 2 s, or the first 8 frames of every 2 s (`economy_2s_8f`, the research-branch default); the first observed frame in each occupied period is included even after a VFR gap. No whole-video coverage inference |
 | Audio | AAC packets retained; original/synthetic/unknown provenance recorded | No standalone audio processing or independent audio watermark. Extraction/transcoding of synthetic audio is not covered |
-| Watermark | Images: TrustMark Q/BCH-5. Video: Economy 5s/2s or per-frame Resilient, with blind search and cached-logit aggregation; legacy formats retained. Both carry 48 random ID bits | Search limited to 2000 frames / 120 s / 512 aggregate hypotheses by default. Budget exhaustion is not a negative. Exploratory aggregate FPR is not population-calibrated. Recoverable ID, not authentication |
+| Watermark | Images: TrustMark Q/BCH-5. Video: Economy 5s/2s or per-frame Resilient, with blind search and cached-logit aggregation; legacy formats retained. Both carry 48 random ID bits | Search limited to 2000 frames / 120 s / 512 aggregate hypotheses by default: about 35 s of unmarked 720p or 25 s of 1080p at 30 fps on two CPU cores. Budget exhaustion is not a negative. Exploratory aggregate FPR is not population-calibrated. Recoverable ID, not authentication |
 | Provenance | Signed C2PA record: publisher, generator/version, time, UUID, created/altered; parent ingredient when applicable | Caller supplies accurate facts. External certificate issuance and public trust enrollment are operator responsibilities |
 | Recovery | Local SQLite records and exact signed manifests; read-only soft-binding API subset for explicitly published entries | Provisional algorithms, no global discovery/central resolver or guaranteed hosting |
 | Disclosure | Optional baked-in AI-generated/AI-altered label | Caller determines applicability and provides accessible in-app disclosure |
@@ -33,8 +33,12 @@ The retained legacy VideoSeal encoder can fail read-back on saturated synthetic 
 ## Publication boundaries
 
 Signed outputs must be at most 512 MiB, matching the default upload verifier.
-ICC-tagged images require explicit color conversion before SDK processing;
-the SDK does not silently drop a tagged color space. The built-in visible
+ICC-tagged images require explicit color conversion before export;
+the SDK does not silently drop a tagged color space. The verifier reads more
+than the exporter accepts: it converts ICC-tagged images to sRGB, reduces video
+frames wider or taller than 1920 pixels (up to 4096) and ignores subtitle and
+data tracks. `watermark.normalization` lists each such change. The C2PA check
+always runs on the original bytes. The built-in visible
 label remains an English reference component, not a complete localization or
 accessibility solution. Credentialed inputs must use `action=altered` to retain
 their parent history; re-watermarking is not represented as creation from nothing.

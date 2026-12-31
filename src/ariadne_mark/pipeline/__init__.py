@@ -16,7 +16,7 @@ from ariadne_mark.verification.media import open_image, verify_file, inspect_c2p
 from ariadne_mark.watermark import new_token, LazyWatermarker
 from ariadne_mark.videoq import VideoWatermarker
 from ariadne_mark.version import sdk_version
-from ariadne_mark.video.policy import DEFAULT_PROFILE, validate_profile
+from ariadne_mark.video.policy import DEFAULT_PROFILE, ECONOMY_PROFILES, validate_profile
 
 MAX_OUTPUT_BYTES = 512 * 1024 * 1024
 
@@ -132,17 +132,22 @@ class SDK:
                 raise ValueError('Invalid Ariadne watermark ID')
         report = self.verify(path)
         recovery = report.get('recovery', {})
+        unread = 'The registry could not be read; this says nothing about whether a manifest exists'
         if recovery.get('status') == 'per_id':
             if token is None:
                 raise VerificationFailed('Multiple watermark IDs found; automatic manifest recovery is ambiguous. '
                                          'Select one confirmed ID explicitly')
             selected = next((row for row in recovery['per_id'] if row['token'] == token), None)
+            if selected is not None and selected.get('status') == 'registry_unavailable':
+                raise VerificationFailed(unread)
             if selected is None or selected.get('status') != 'found':
                 raise VerificationFailed('The selected ID was not a confirmed, registered ID in this file')
             recovered = selected.get('manifest', {})
         else:
             if token is not None and token != report['watermark'].get('token'):
                 raise VerificationFailed('The selected ID was not recovered from this file')
+            if recovery.get('status') == 'registry_unavailable':
+                raise VerificationFailed(unread)
             token = report['watermark'].get('token')
             recovered = recovery.get('manifest', {})
         if (not token or recovered.get('soft_binding') != 'matched'
@@ -203,6 +208,9 @@ class SDK:
         receipt_path = destination.with_name(destination.name + ".receipt.json")
         if destination.exists() or receipt_path.exists() or source == destination:
             raise AriadneError("Output already exists; choose a new destination")
+        # Registries supplied by an integrator may not have this lookup.
+        if hasattr(self.registry, "contains_asset") and self.registry.contains_asset(record.asset_id):
+            raise AriadneError("This asset_id is already registered; use a new asset_id for a new export")
         parent_status = inspect_c2pa(source)
         if parent_status["status"] in {"invalid", "not_checked", "expired_credential"}:
             raise VerificationFailed("Input C2PA is invalid or could not be checked")
@@ -246,11 +254,11 @@ class SDK:
                       algorithm=getattr(engine, "algorithm", "adobe.trustmark.Q.bch5"),
                       payload_format=getattr(engine, "payload_format", "ariadne-v1"),
                       watermark_profile=getattr(engine, "profile_id", None), tsa_trust_anchors=self.tsa_trust_anchors)
-            economy = video and getattr(engine, "profile", None) in {"economy_5s", "economy_2s"}
+            economy = video and getattr(engine, "profile", None) in ECONOMY_PROFILES
             if video and isinstance(engine, VideoWatermarker):
                 from ariadne_mark.verification.media import verify_video_export
                 checked = verify_video_export(signed, engine,
-                    [w["index"] for w in details["watermark_windows"]], trust_anchors=self.trust_anchors, tsa_trust_anchors=self.tsa_trust_anchors)
+                    [w["index"] for w in details["watermark_windows"]], expected_columns=details.get("watermark_columns"), trust_anchors=self.trust_anchors, tsa_trust_anchors=self.tsa_trust_anchors)
             else:
                 checked = self._verify_export(signed, engine)
             samples = checked["watermark"].get("samples", [])
@@ -261,6 +269,7 @@ class SDK:
                     or not samples
                     or any(row["token"] not in {None, token} for row in samples)
                     or (economy and not checked["watermark"]["export_window_readback"]["all_windows_have_id"])
+                    or (economy and not checked["watermark"]["export_window_readback"].get("all_columns_have_id", True))
                     or (not economy and any(row["token"] != token for row in samples))):
                 matches = sum(row["token"] == token for row in samples)
                 raise VerificationFailed(f"Final read-back failed: C2PA={checked['c2pa']['status']}, watermark={checked['watermark']['status']}, matching frames={matches}/{len(samples)}; no output published")

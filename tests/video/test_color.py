@@ -12,6 +12,15 @@ class ColorPolicyTests(unittest.TestCase):
             return SimpleNamespace(colorspace=matrix,color_range=rng,format=SimpleNamespace(name=fmt,components=[SimpleNamespace(bits=8)]))
         self.assertEqual(ColorPolicy.from_frame(frame(2,0)),ColorPolicy(6,1))
         self.assertEqual(ColorPolicy.from_frame(frame(2,0,'yuvj420p')),ColorPolicy(6,2))
+        output=SimpleNamespace(colorspace=None,color_range=None)
+        for given,written in [((2,0),(2,0)),((2,1),(2,1)),((1,0),(1,0)),((5,2),(5,2))]:
+            with self.subTest(given=given):
+                ColorPolicy.from_frame(frame(*given)).tag(output)
+                self.assertEqual((output.colorspace,output.color_range),written)
+        # The deprecated full-range format says its range only by its name, and
+        # the output format does not: the range must be written.
+        ColorPolicy.from_frame(frame(2,0,'yuvj420p')).tag(output)
+        self.assertEqual((output.colorspace,output.color_range),(2,2))
         with self.assertRaises(UnsupportedMedia):ColorPolicy.from_frame(frame(9,1))
         with self.assertRaises(UnsupportedMedia):ColorPolicy(1,1).check(frame(1,2))
 
@@ -99,6 +108,46 @@ class ColorRoundtripTests(unittest.TestCase):
                                     self.assertTrue(.98<slope<1.02,slope)
                                     count+=1
                             self.assertEqual(count,72)
+
+    def test_export_declares_only_the_colour_that_the_input_declared(self):
+        import json,numpy as np,subprocess,tempfile
+        from pathlib import Path
+        import av
+        from ariadne_mark.video import encode_video
+        class Identity:
+            batch_size=1
+            profile='economy_5s'
+            def encode_frames(self,images,token):return images
+        def tags(path):
+            fields=('color_range','color_space','color_transfer','color_primaries')
+            stream=json.loads(subprocess.run(['ffprobe','-v','error','-select_streams','v','-show_entries','stream='+','.join(fields),
+                '-of','json',str(path)],check=True,capture_output=True).stdout)['streams'][0]
+            return {f:stream.get(f,'unknown') for f in fields}
+        def planes(path):
+            with av.open(str(path)) as c:
+                return [f.to_ndarray().astype(float) for f in c.decode(video=0)]
+        hd709=['-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709']
+        # Saturated green: a BT.601/BT.709 mix-up moves it the most.
+        with tempfile.TemporaryDirectory() as folder:
+            source,dest=Path(folder)/'source.mp4',Path(folder)/'export.mp4'
+            for width,height in [(640,360),(1280,720),(1920,1080)]:
+                raw=np.full(width*height,125,'uint8').tobytes()+bytes([92])*(width*height//4)+bytes([68])*(width*height//4)
+                for name,options in [('nothing',[]),('full range only',['-color_range','pc']),
+                        ('primaries only',['-color_primaries','bt709','-color_trc','bt709']),('all BT.709',[*hd709,'-color_range','tv'])]:
+                    with self.subTest(size=(width,height),declared=name):
+                        subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','yuv420p','-s',f'{width}x{height}','-r','8',
+                            '-i','pipe:0','-c:v','libx264','-threads','2','-preset','ultrafast','-crf','10',*options,str(source)],
+                            input=raw*4,capture_output=True,check=True)
+                        before=tags(source)
+                        if name=='nothing':
+                            self.assertEqual(set(before.values()),{'unknown'})
+                        receipt=encode_video(source,dest,Identity(),'014d123456789abc')
+                        dest_tags=tags(dest)
+                        self.assertEqual(dest_tags,before)
+                        self.assertEqual(receipt['color_pipeline']['declared'],{'matrix':before['color_space']!='unknown','range':before['color_range']!='unknown'})
+                        self.assertEqual(receipt['color_pipeline']['matrix'],1 if name=='all BT.709' else 6)
+                        for a,b in zip(planes(source),planes(dest),strict=True):
+                            self.assertLess(float(abs(a-b).max()),3)
 
     def test_probe_rejects_twelve_and_sixteen_bit_sdr(self):
         import json

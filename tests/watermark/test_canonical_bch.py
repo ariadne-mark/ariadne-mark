@@ -54,6 +54,7 @@ for(let n=0;n<1000;n++){
  for(let j=0;j<n%6;j++)raw[(j*17+n)%96]^=1;
  const checked=canonicalPacket(dl,raw);
  if(!checked||String(checked.data)!==String(data))throw Error('valid correction rejected');
+ if(checked.corrected!==n%6)throw Error('wrong corrected-bit count');
  const noise=Uint8Array.from({length:100},bit);noise.set([0,0,0,1],96);
  const old=dl.decode(noise);if(old.valid&&old.schema==='BCH_5'&&!canonicalPacket(dl,noise))rejected++;
 }
